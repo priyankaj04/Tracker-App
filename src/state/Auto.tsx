@@ -63,7 +63,9 @@ export function AutoProvider({ children }: { children: ReactNode }) {
     const today = dayKey();
     try {
       // ---- Health Connect → logs
-      if (settings.health?.on && available.health) {
+      // Health Connect only answers apps that are on screen (reading in the background needs
+      // an extra permission we don't ask for), so skip it while e.g. the Google sign-in sheet is open.
+      if (settings.health?.on && available.health && AppState.currentState === 'active') {
         try {
           const guessed = guessHealthMap(habits);
           const h = settings.health;

@@ -11,8 +11,8 @@ import { addDays, dayKey, prettyDay } from '../lib/time';
 import type { SavingsGoal, SubCycle, Subscription, Transaction, TxnKind } from '../lib/types';
 import { formatRupees, savingsCups } from '../logic/money';
 import { useMoney } from '../state/Money';
-import { colors, fonts } from '../theme';
-import { Sheet, useFeedback } from './feedback';
+import { colors, fonts, onPastel } from '../theme';
+import { Sheet, useFeedback, useEdited } from './feedback';
 import { Field, Segmented } from './inputs';
 import { Body, Button } from './ui';
 
@@ -100,9 +100,10 @@ function TxnSheetInner({ open, kind, editing, onClose }: { open: boolean; kind: 
   }
 
   const dayLabel = date === today ? 'Today' : date === addDays(today, -1) ? 'Yesterday' : prettyDay(date);
+  const dirty = useEdited([k, amount, category, note, date], open);
 
   return (
-    <Sheet visible={open} onClose={onClose} kicker={k === 'expense' ? 'MONEY · EXPENSE' : 'MONEY · INCOME'}
+    <Sheet visible={open} dirty={dirty} onClose={onClose} kicker={k === 'expense' ? 'MONEY · EXPENSE' : 'MONEY · INCOME'}
       title={editing ? 'Edit entry' : k === 'expense' ? 'Add an expense' : 'Add income'}
       footer={(
         <View style={{ gap: 8 }}>
@@ -147,8 +148,9 @@ function AmountSheetInner({ open, kicker, title, label, initial, saveLabel, onSa
 }) {
   const { toast } = useFeedback();
   const [v, setV] = useState(initial ? String(initial) : '');
+  const dirty = useEdited(v, open);
   return (
-    <Sheet visible={open} onClose={onClose} kicker={kicker} title={title}
+    <Sheet visible={open} dirty={dirty} onClose={onClose} kicker={kicker} title={title}
       footer={<Button title={saveLabel} kind="accent" onPress={async () => {
         const n = v.trim() === '' ? 0 : Number(v);
         if (!Number.isFinite(n) || n < 0) return toast('That doesn’t look like an amount.');
@@ -168,6 +170,7 @@ function GoalSheetInner({ open, goal, onClose }: { open: boolean; goal: SavingsG
   const [name, setName] = useState(goal?.name ?? '');
   const [target, setTarget] = useState(goal ? String(goal.target) : '');
   const [add, setAdd] = useState(0);
+  const dirty = useEdited([name, target, add], open);
 
   async function save() {
     const t = parseAmount(target);
@@ -182,7 +185,7 @@ function GoalSheetInner({ open, goal, onClose }: { open: boolean; goal: SavingsG
   }
 
   return (
-    <Sheet visible={open} onClose={onClose} kicker="MONEY · SAVINGS" title={goal ? goal.name : 'New savings goal'}
+    <Sheet visible={open} dirty={dirty} onClose={onClose} kicker="MONEY · SAVINGS" title={goal ? goal.name : 'New savings goal'}
       footer={<Button title={add ? `Save + add ${formatRupees(add)}` : 'Save'} kind="accent" onPress={save} />}>
       <Field label="Saving for" value={name} onChange={setName} placeholder="Guitar amp" maxLength={40} />
       <Field label="Target (₹)" value={target} onChange={(v) => setTarget(v.replace(/[^0-9.]/g, ''))} numeric placeholder="12000" />
@@ -197,7 +200,7 @@ function GoalSheetInner({ open, goal, onClose }: { open: boolean; goal: SavingsG
             ))}
             <Pressable onPress={() => setAdd(0)} style={[s.step, { flex: 1 }]} accessibilityRole="button" accessibilityLabel="Reset"><Body weight="heavy">Reset</Body></Pressable>
           </View>
-          <Body size={12} weight="heavy" color="#5E5020">Every ₹500 saved also earns 10 cups</Body>
+          <Body size={12} weight="heavy" color={onPastel.butter}>Every ₹500 saved also earns 10 cups</Body>
         </>
       ) : null}
     </Sheet>
@@ -214,6 +217,7 @@ function SubSheetInner({ open, sub, onClose }: { open: boolean; sub: Subscriptio
   const [amount, setAmount] = useState(sub ? String(sub.amount) : '');
   const [cycle, setCycle] = useState<SubCycle>(sub?.cycle ?? 'monthly');
   const [date, setDate] = useState(sub?.nextDate ?? today);
+  const dirty = useEdited([name, amount, cycle, date], open);
 
   async function save() {
     const n = parseAmount(amount);
@@ -231,7 +235,7 @@ function SubSheetInner({ open, sub, onClose }: { open: boolean; sub: Subscriptio
   }
 
   return (
-    <Sheet visible={open} onClose={onClose} kicker="MONEY · SUBSCRIPTION" title={sub ? sub.name : 'Add a subscription'}
+    <Sheet visible={open} dirty={dirty} onClose={onClose} kicker="MONEY · SUBSCRIPTION" title={sub ? sub.name : 'Add a subscription'}
       footer={(
         <View style={{ gap: 8 }}>
           <Button title="Save" kind="accent" onPress={save} />
@@ -254,11 +258,11 @@ function SubSheetInner({ open, sub, onClose }: { open: boolean; sub: Subscriptio
 }
 
 const s = StyleSheet.create({
-  moneyBox: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: '#fff', borderWidth: 1.5, borderColor: '#E6DCCD', borderRadius: 18, paddingHorizontal: 16, minHeight: 72 },
+  moneyBox: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: '#fff', borderWidth: 1.5, borderColor: colors.border, borderRadius: 18, paddingHorizontal: 16, minHeight: 72 },
   moneyText: { flex: 1, fontFamily: fonts.display, fontSize: 40, color: colors.ink, paddingVertical: 6 },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   cat: { width: '22.8%', height: 58, borderRadius: 16, borderWidth: 2, alignItems: 'center', justifyContent: 'center', padding: 4 },
-  dateRow: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: '#fff', borderWidth: 1.5, borderColor: '#E6DCCD', borderRadius: 14, padding: 4 },
+  dateRow: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: '#fff', borderWidth: 1.5, borderColor: colors.border, borderRadius: 14, padding: 4 },
   step: { minWidth: 44, height: 44, paddingHorizontal: 10, borderRadius: 11, backgroundColor: colors.soft, alignItems: 'center', justifyContent: 'center' },
 });
 

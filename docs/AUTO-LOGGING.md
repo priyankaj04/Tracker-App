@@ -37,3 +37,7 @@ In "Testing" mode Google asks you to sign in again about once a week. When that 
 ## What's sent where
 
 Your messages, emails and health details never leave the phone. Only the entries they turn into (amount, shop name, category, or habit and minutes) go to your Supabase account, plus the message id, so nothing is added twice.
+
+## Signing key (why the SHA-1 matters)
+
+Preview builds are signed with a key kept on this Mac: `credentials/show-up-upload.jks`, with its passwords in `credentials.json` (both git-ignored; `eas.json` sets `credentialsSource: "local"`). Its SHA-1 is `BC:75:2F:AB:FB:A8:4C:AF:5D:D1:70:BC:EA:D7:A9:F2:41:A3:90:C4`, and that is what the Android OAuth client in Google Cloud is registered with. Back both files up somewhere safe: without them, a new build cannot install over the old one and Gmail sign-in stops matching.

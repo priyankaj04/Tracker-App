@@ -140,9 +140,19 @@ export async function connectGmail(): Promise<string | null> {
   const G = googleLib();
   if (!G) throw new NeedsInstalledApp();
   await G.GoogleSignin.hasPlayServices();
-  const res = await G.GoogleSignin.signIn();
-  if (res.type !== 'success') return null;
-  return res.data.user.email;
+  try {
+    const res = await G.GoogleSignin.signIn();
+    if (res.type !== 'success') return null;
+    return res.data.user.email;
+  } catch (e) {
+    // Code 10 (DEVELOPER_ERROR) means Google doesn't know this app yet: no Android OAuth
+    // client with this package name + signing SHA-1 in Google Cloud. See docs/AUTO-LOGGING.md.
+    const code = (e as { code?: string | number }).code;
+    if (String(code) === '10' || String(e).includes('DEVELOPER_ERROR')) {
+      throw new Error('Gmail is not set up in Google Cloud yet (see docs/AUTO-LOGGING.md).');
+    }
+    throw e;
+  }
 }
 
 export async function disconnectGmail() {

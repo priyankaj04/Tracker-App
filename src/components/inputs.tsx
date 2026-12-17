@@ -1,9 +1,12 @@
 // Form pieces shared by the Habits dialog, Settings and the quiz.
-// The big one is TimeStepper: change a time with −15 / +15 taps instead of typing "07:30".
+// The big one is TimeStepper: change a time with −15 / +15 taps instead of typing "07:30",
+// or tap the time itself to open the phone's clock picker (pickers.tsx).
+import { useState } from 'react';
 import { Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { WEEKDAY_SHORT, addDays, formatMinutes, prettyDay, toMinutes } from '../lib/time';
 import type { CoachId } from '../lib/types';
 import { COACH_IDS, coaches, colors, fonts } from '../theme';
+import { DateDialog, TimeDialog } from './pickers';
 import { Body } from './ui';
 
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -20,6 +23,8 @@ export function TimeStepper({ label, value, onChange, min = 0, max = 23 * 60 + 4
   min?: number; max?: number; autoLabel?: string; step?: number;
 }) {
   const minutes = value ? toMinutes(value) : null;
+  const [picking, setPicking] = useState(false);
+  const clamp = (m: number) => Math.max(min, Math.min(max, m));
   const move = (delta: number) => {
     const base = minutes ?? 7 * 60; // starting from Auto: begin at 7:00 AM
     const next = Math.max(min, Math.min(max, Math.round((base + delta) / step) * step));
@@ -33,14 +38,19 @@ export function TimeStepper({ label, value, onChange, min = 0, max = 23 * 60 + 4
           accessibilityLabel={`${label}: ${step} minutes earlier`} style={s.stepBtn}>
           <Body weight="heavy">−{step}</Body>
         </Pressable>
-        <View style={{ flex: 1, alignItems: 'center' }} accessibilityLiveRegion="polite">
-          <Body size={18} weight="heavy">{minutes === null ? autoLabel ?? '—' : formatMinutes(minutes)}</Body>
-        </View>
+        <Pressable onPress={() => setPicking(true)} accessibilityRole="button" accessibilityHint="Opens a clock to pick any time"
+          accessibilityLabel={`${label}: ${minutes === null ? autoLabel ?? 'not set' : formatMinutes(minutes)}`}
+          style={s.pick} accessibilityLiveRegion="polite">
+          <Body size={18} weight="heavy" style={s.underline}>{minutes === null ? autoLabel ?? '—' : formatMinutes(minutes)}</Body>
+        </Pressable>
         <Pressable onPress={() => move(step)} onLongPress={() => move(60)} accessibilityRole="button"
           accessibilityLabel={`${label}: ${step} minutes later`} style={s.stepBtn}>
           <Body weight="heavy">+{step}</Body>
         </Pressable>
       </View>
+      {picking ? (
+        <TimeDialog minutes={minutes ?? 7 * 60} onClose={() => setPicking(false)} onPick={(m) => onChange(toHHMM(clamp(m)))} />
+      ) : null}
       {autoLabel ? (
         <Pressable onPress={() => onChange(minutes === null ? toHHMM(7 * 60) : null)} accessibilityRole="switch"
           accessibilityState={{ checked: minutes === null }} style={s.autoRow}>
@@ -133,6 +143,7 @@ export function NumberStepper({ label, value, onChange, min, max, step = 1, suff
 export function DayStepper({ label, value, onChange, min, max }: {
   label: string; value: string; onChange: (v: string) => void; min?: string; max?: string;
 }) {
+  const [picking, setPicking] = useState(false);
   const move = (n: number) => {
     let next = addDays(value, n);
     if (min && next < min) next = min;
@@ -146,11 +157,15 @@ export function DayStepper({ label, value, onChange, min, max }: {
         <Pressable onPress={() => move(-1)} onLongPress={() => move(-7)} accessibilityRole="button" accessibilityLabel={`${label}: a day earlier`} style={s.stepBtnSmall}>
           <Body weight="heavy" size={18}>−</Body>
         </Pressable>
-        <Body size={14} weight="heavy" style={{ flex: 1, textAlign: "center" }}>{prettyDay(value)}</Body>
+        <Pressable onPress={() => setPicking(true)} accessibilityRole="button" accessibilityLabel={`${label}: ${prettyDay(value)}`}
+          accessibilityHint="Opens a calendar to pick any day" style={s.pick}>
+          <Body size={14} weight="heavy" style={[{ textAlign: 'center' }, s.underline]}>{prettyDay(value)}</Body>
+        </Pressable>
         <Pressable onPress={() => move(1)} onLongPress={() => move(7)} accessibilityRole="button" accessibilityLabel={`${label}: a day later`} style={s.stepBtnSmall}>
           <Body weight="heavy" size={18}>+</Body>
         </Pressable>
       </View>
+      {picking ? <DateDialog day={value} min={min} max={max} onClose={() => setPicking(false)} onPick={onChange} /> : null}
     </View>
   );
 }
@@ -174,23 +189,25 @@ export function WeekdayPicker({ value, onChange }: { value: number[]; onChange: 
 /** The on/off switch from the mockups: dark when on. */
 export function Switch({ on }: { on: boolean }) {
   return (
-    <View style={[s.switch, { backgroundColor: on ? colors.ink : '#E6DCCD' }]}>
+    <View style={[s.switch, { backgroundColor: on ? colors.ink : colors.border }]}>
       <View style={[s.knob, on ? { right: 3 } : { left: 3 }]} />
     </View>
   );
 }
 
 const s = StyleSheet.create({
-  stepper: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: colors.bg, borderWidth: 1.5, borderColor: '#E6DCCD', borderRadius: 14, padding: 4 },
+  stepper: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: colors.bg, borderWidth: 1.5, borderColor: colors.border, borderRadius: 14, padding: 4 },
   stepBtn: { minWidth: 56, height: 44, borderRadius: 11, backgroundColor: colors.soft, alignItems: 'center', justifyContent: 'center' },
   stepBtnSmall: { width: 44, height: 40, borderRadius: 11, backgroundColor: colors.soft, alignItems: 'center', justifyContent: 'center' },
   autoRow: { minHeight: 32, justifyContent: 'center' },
-  input: { height: 46, borderWidth: 1.5, borderColor: '#E6DCCD', borderRadius: 14, paddingHorizontal: 12, fontFamily: fonts.bodyHeavy, fontSize: 16, color: colors.ink, backgroundColor: colors.bg },
-  seg: { flex: 1, height: 44, borderRadius: 12, borderWidth: 1.5, borderColor: '#E6DCCD', backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center' },
+  pick: { flex: 1, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  underline: { textDecorationLine: 'underline', textDecorationStyle: 'dotted', textDecorationColor: colors.mute },
+  input: { height: 46, borderWidth: 1.5, borderColor: colors.border, borderRadius: 14, paddingHorizontal: 12, fontFamily: fonts.bodyHeavy, fontSize: 16, color: colors.ink, backgroundColor: colors.bg },
+  seg: { flex: 1, height: 44, borderRadius: 12, borderWidth: 1.5, borderColor: colors.border, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center' },
   segOn: { backgroundColor: colors.ink, borderColor: colors.ink },
   coach: { flex: 1, height: 48, borderRadius: 14, alignItems: 'center', justifyContent: 'center', borderWidth: 3, borderColor: 'transparent' },
   coachOn: { borderColor: colors.ink },
-  day: { minWidth: 44, height: 40, borderRadius: 12, borderWidth: 1.5, borderColor: '#E6DCCD', backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center', paddingHorizontal: 8 },
+  day: { minWidth: 44, height: 40, borderRadius: 12, borderWidth: 1.5, borderColor: colors.border, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center', paddingHorizontal: 8 },
   switch: { width: 46, height: 28, borderRadius: 14 },
   knob: { position: 'absolute', top: 3, width: 22, height: 22, borderRadius: 11, backgroundColor: '#fff' },
 });

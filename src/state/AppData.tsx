@@ -13,6 +13,7 @@ import * as Crypto from 'expo-crypto';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { AppState } from 'react-native';
 import * as api from '../data/api';
+import { fromBlock, fromHabit } from '../data/mappers';
 import { enqueue, flush, pendingCount } from '../data/queue';
 import * as stickerApi from '../data/stickers';
 import { dayKey } from '../lib/time';
@@ -20,12 +21,16 @@ import type { Checkin, DayPlan, Energy, FixedBlock, Habit, LogEntry, PlanItem, P
 import { effectiveItems } from '../logic/energy';
 import { useFeedback } from '../components/feedback';
 import { setSoundsOn } from '../lib/effects';
+import { friendlyError } from '../lib/net';
 import { logCelebration } from '../logic/celebrate';
 import { type DayExtras, buildDayPlan } from '../logic/planner';
 import type { SetupResult } from '../logic/setup';
 import { cupsForLog } from '../logic/rewards';
 import { currentStreak } from '../logic/streaks';
 import { STARTER_HABITS } from './starter';
+
+export type HabitDraft = Omit<Habit, 'id'> & { id?: string };
+export type BlockDraft = Omit<FixedBlock, 'id'> & { id?: string };
 
 export interface ActiveTimer { habitId: string; startedAt: number }
 const TIMER_KEY = 'showup.timer.v1';
@@ -62,12 +67,17 @@ interface AppValue {
   logHabit: (input: NewLog) => Promise<LogEntry>;
   deleteLog: (id: string) => Promise<void>;
   saveTodayPlan: (items: PlanItem[], source: 'auto' | 'user') => Promise<void>;
-  replanToday: (withHabits?: Habit[], withExtras?: DayExtras) => Promise<void>; // rebuild today's plan (a new 'auto' version)
+  replanToday: (withHabits?: Habit[], withExtras?: DayExtras, withBlocks?: FixedBlock[]) => Promise<void>; // rebuild today's plan (a new 'auto' version)
   savePlanFor: (day: string, items: PlanItem[]) => Promise<void>; // e.g. tomorrow, from History's "Reuse"; needs internet
   startTimer: (habitId: string) => Promise<void>;
   stopTimer: () => Promise<ActiveTimer | null>;
   addStarterHabits: () => Promise<void>;
   setHabits: (h: Habit[]) => void;
+  // Habit and fixed-time writes. Like logs, they show at once and go through the outbox, so they work offline.
+  saveHabits: (list: HabitDraft[]) => Promise<Habit[]>;        // new ones (no id) get an id made on the phone
+  archiveHabit: (h: Habit) => Promise<void>;                    // hidden, never deleted: old logs still make sense
+  saveBlock: (b: BlockDraft) => Promise<FixedBlock[]>;          // returns the new list of fixed times
+  deleteBlock: (id: string) => Promise<FixedBlock[]>;
   setBlocks: (b: FixedBlock[]) => void;
   setProfile: (p: Profile) => void;
   saveCheckin: (energy: Energy, useMini: boolean) => Promise<void>;
@@ -115,7 +125,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       // Fresh signed links each refresh (they expire after a day). A failure here only hides images.
       stickerApi.signedLinks(st.map((x) => x.path)).then(setStickerLinks).catch(() => {});
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not load your data');
+      setError(friendlyError(e, 'Could not load your data'));
     } finally {
       setPending(await pendingCount());
       setReady(true);
@@ -190,9 +200,9 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
 
   // Rebuild today's plan, e.g. after a habit changed. Pass the new habit list
   // when calling right after setHabits (state updates only on the next render).
-  const replanToday = useCallback(async (withHabits?: Habit[], withExtras?: DayExtras) => {
+  const replanToday = useCallback(async (withHabits?: Habit[], withExtras?: DayExtras, withBlocks?: FixedBlock[]) => {
     if (!profile) return;
-    const { items } = buildDayPlan(withHabits ?? habits, profile, blocks, dayKey(), withExtras ?? dayExtras ?? {});
+    const { items } = buildDayPlan(withHabits ?? habits, profile, withBlocks ?? blocks, dayKey(), withExtras ?? dayExtras ?? {});
     await saveTodayPlan(items, 'auto');
   }, [profile, habits, blocks, saveTodayPlan, dayExtras]);
 
@@ -227,11 +237,47 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     return t;
   }, [timer]);
 
-  const addStarterHabits = useCallback(async () => {
-    const saved: Habit[] = [];
-    for (const [i, h] of STARTER_HABITS.entries()) saved.push(await api.saveHabit({ ...h, sortOrder: i, priority: false }));
-    setHabits(saved);
+  // Habits: shown at once, then queued. Upsert on the id, so sending twice just rewrites the same row.
+  const saveHabits = useCallback(async (list: HabitDraft[]) => {
+    const saved: Habit[] = list.map((h) => ({ ...h, id: h.id ?? Crypto.randomUUID() }));
+    setHabits((prev) => {
+      // A Map keeps the order: edited habits stay where they were, new ones go at the end.
+      const byId = new Map(prev.map((h) => [h.id, h]));
+      for (const h of saved) byId.set(h.id, h);
+      return [...byId.values()];
+    });
+    for (const h of saved) await enqueue({ kind: 'upsert', table: 'habits', row: fromHabit(h), onConflict: 'id' });
+    setPending(await pendingCount());
+    return saved;
   }, []);
+
+  const archiveHabit = useCallback(async (h: Habit) => {
+    setHabits((prev) => prev.filter((x) => x.id !== h.id));
+    // The whole row is sent (not just archived: true) because an upsert must be a valid new row too.
+    await enqueue({ kind: 'upsert', table: 'habits', row: { ...fromHabit(h), archived: true }, onConflict: 'id' });
+    setPending(await pendingCount());
+  }, []);
+
+  const saveBlock = useCallback(async (b: BlockDraft) => {
+    const block: FixedBlock = { ...b, id: b.id ?? Crypto.randomUUID() };
+    const next = [...blocks.filter((x) => x.id !== block.id), block].sort((x, y) => x.startTime.localeCompare(y.startTime));
+    setBlocks(next);
+    await enqueue({ kind: 'upsert', table: 'fixed_blocks', row: fromBlock(block), onConflict: 'id' });
+    setPending(await pendingCount());
+    return next;
+  }, [blocks]);
+
+  const deleteBlock = useCallback(async (id: string) => {
+    const next = blocks.filter((x) => x.id !== id);
+    setBlocks(next);
+    await enqueue({ kind: 'delete', table: 'fixed_blocks', id });
+    setPending(await pendingCount());
+    return next;
+  }, [blocks]);
+
+  const addStarterHabits = useCallback(async () => {
+    await saveHabits(STARTER_HABITS.map((h, i) => ({ ...h, sortOrder: i, priority: false })));
+  }, [saveHabits]);
 
   // Morning check-in: saved through the outbox (works offline). The plan itself
   // is not changed: `todayItems` works out the MINI switch from this row.
@@ -275,7 +321,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   const value: AppValue = {
     ready, error, profile, habits, habitsById, blocks, logs, todayPlan, todayItems, pending, timer, checkin, stickers, stickerLinks,
     refresh, logHabit, deleteLog, saveTodayPlan, replanToday, savePlanFor, startTimer, stopTimer, addStarterHabits,
-    setHabits, setBlocks, setProfile, saveCheckin, finishSetup, addSticker, removeSticker, tagSticker,
+    setHabits, setBlocks, saveHabits, archiveHabit, saveBlock, deleteBlock, setProfile, saveCheckin, finishSetup, addSticker, removeSticker, tagSticker,
     dayExtras, setDayExtras, savedDays, setSavedDays,
   };
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;

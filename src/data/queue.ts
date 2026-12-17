@@ -1,6 +1,6 @@
 // The offline "outbox".
 //
-// Every write (a log, a saved plan) goes into this small queue on the phone
+// Every write (a log, a saved plan, a habit, a fixed time) goes into this small queue on the phone
 // FIRST, then we try to send it to Supabase. If there's no internet, it simply
 // waits and is sent next time. That's the only thing the phone keeps long-term:
 // once a write reaches Supabase it is removed from here.
@@ -27,7 +27,7 @@ export type OutboxItem =
 
 export type MoneyTable = 'transactions' | 'budgets' | 'savings_goals' | 'subscriptions';
 /** Every table the generic upsert/delete writes can reach. */
-export type SyncTable = MoneyTable | 'rewards' | 'purchases' | 'streak_freezes' | 'modes' | 'goals'
+export type SyncTable = MoneyTable | 'habits' | 'fixed_blocks' | 'rewards' | 'purchases' | 'streak_freezes' | 'modes' | 'goals'
   | 'progress_photos' | 'dsa_problems' | 'projects' | 'applications';
 
 async function read(): Promise<OutboxItem[]> {

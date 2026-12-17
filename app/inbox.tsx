@@ -16,7 +16,7 @@ import { addDays, dayKey, formatMinutes, nowMinutes, parseDay } from '../src/lib
 import type { DayPlan, Habit, PlanItem } from '../src/lib/types';
 import { missedYesterday } from '../src/logic/adapt';
 import { useApp } from '../src/state/AppData';
-import { colors } from '../src/theme';
+import { colors, onPastel } from '../src/theme';
 
 const SOURCES: { id: AutoSource; name: string; sub: string; bg: string }[] = [
   { id: 'health', name: 'Health Connect', sub: 'Gym, steps, sleep, weight', bg: colors.mint },
@@ -96,15 +96,15 @@ export default function Inbox() {
                 <View style={[s.dot, { backgroundColor: on ? '#3E9B6E' : '#B9AFC6' }]} />
                 <Body size={14} weight="heavy">{src.name}</Body>
               </View>
-              <Body size={11} weight="heavy" color="#4A3F63">{src.sub}</Body>
-              <Body size={11} weight="bold" color={on ? '#24533F' : colors.mute}>{status}</Body>
+              <Body size={11} weight="heavy" color={onPastel.lilac}>{src.sub}</Body>
+              <Body size={11} weight="bold" color={on ? onPastel.mint : colors.mute}>{status}</Body>
             </PressableScale>
           );
         })}
         <PressableScale onPress={checkNow} disabled={syncing} style={[s.source, { backgroundColor: colors.blue, justifyContent: 'center' }]}
           accessibilityRole="button" accessibilityLabel="Check sources now">
           <Body size={14} weight="heavy">{syncing ? 'Checking…' : 'Check now'}</Body>
-          <Body size={11} weight="heavy" color="#2E4A6B">Also runs when you open the app</Body>
+          <Body size={11} weight="heavy" color={onPastel.blue}>Also runs when you open the app</Body>
         </PressableScale>
       </View>
 

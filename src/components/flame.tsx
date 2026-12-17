@@ -8,6 +8,7 @@ import { useEffect, useState } from 'react';
 import { Animated, Easing, StyleSheet, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 import { colors } from '../theme';
+import { prefersReducedMotion } from '../lib/effects';
 
 const OUTER = 'M12 2c1 4 5 5.5 5 11a5 5 0 0 1-10 0c0-2.5 1.2-4 2.5-5 .2 2 1.2 3 2 3C11 8 11 5 12 2z';
 const INNER = 'M12 10c.6 2 2.6 3 2.6 5.6a2.6 2.6 0 0 1-5.2 0c0-1.3.6-2 1.3-2.6.1 1 .6 1.5 1 1.5-.3-1.6-.3-3 .3-4.5z';
@@ -28,7 +29,7 @@ export function Flame({ streak, size = 34 }: { streak: number; size?: number }) 
   const sparky = streak >= 14;
 
   useEffect(() => {
-    if (!lit) return;
+    if (!lit || prefersReducedMotion()) return; // a still flame when "remove animations" is on
     const a = loop(sway, 1, 520);
     const b = loop(lick, 1, 340);
     a.start(); b.start();

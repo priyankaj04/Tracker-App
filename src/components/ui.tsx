@@ -8,7 +8,8 @@ import { coaches, colors, fonts } from '../theme';
 
 /** Big retro title text (Lilita One). Use for titles and big numbers only. */
 export function Display({ children, size = 28, style }: { children: ReactNode; size?: number; style?: StyleProp<TextStyle> }) {
-  return <Text style={[{ fontFamily: fonts.display, fontSize: size, lineHeight: size * 1.12, color: colors.ink }, style]}>{children}</Text>;
+  // maxFontSizeMultiplier: follows the phone's text size, but stops at 1.2× so big titles don't break the layout.
+  return <Text maxFontSizeMultiplier={1.2} style={[{ fontFamily: fonts.display, fontSize: size, lineHeight: size * 1.12, color: colors.ink }, style]}>{children}</Text>;
 }
 
 /** Normal text (Nunito). `weight` picks how bold. */
@@ -16,7 +17,8 @@ export function Body({ children, size = 15, weight = 'bold', color = colors.ink,
   children: ReactNode; size?: number; weight?: 'medium' | 'bold' | 'heavy'; color?: string; style?: StyleProp<TextStyle>; numberOfLines?: number;
 }) {
   const family = weight === 'heavy' ? fonts.bodyHeavy : weight === 'medium' ? fonts.bodyMedium : fonts.body;
-  return <Text numberOfLines={numberOfLines} style={[{ fontFamily: family, fontSize: size, lineHeight: size * 1.38, color }, style]}>{children}</Text>;
+  // Grows with the phone's text size up to 1.4×; past that, fixed-height buttons and chips would cut the text off.
+  return <Text numberOfLines={numberOfLines} maxFontSizeMultiplier={1.4} style={[{ fontFamily: family, fontSize: size, lineHeight: size * 1.38, color }, style]}>{children}</Text>;
 }
 
 /** Small uppercase-free label above a title, e.g. "SEASON 3 · EPISODE 47". */

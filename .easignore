@@ -46,3 +46,10 @@ yarn-error.*
 .claude/
 .remember/
 phase2-handoff/
+
+# Android signing key (Gmail sign-in is registered to its SHA-1). Never commit; back it up.
+credentials.json
+/credentials/
+
+# Google OAuth client secret downloads: never commit
+client_secret_*.json

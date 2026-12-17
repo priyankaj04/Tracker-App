@@ -1,3 +1,4 @@
+import { AccessibilityInfo } from 'react-native';
 // Sounds and vibration, in one place. Screens don't call these directly: they use
 // celebrate() / tap feedback from src/components/feedback.tsx.
 //
@@ -50,3 +51,10 @@ export const tapHaptic = () => { void Haptics.selectionAsync().catch(() => {}); 
 export const pressHaptic = () => { void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {}); };
 export const successHaptic = () => { void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {}); };
 export const warnHaptic = () => { void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {}); };
+
+// "Remove animations" in the phone's accessibility settings. Read once at start and
+// kept up to date; confetti, the intro and the flame's flicker skip themselves when it's on.
+let reduceMotion = false;
+AccessibilityInfo.isReduceMotionEnabled().then((on) => { reduceMotion = on; }).catch(() => {});
+AccessibilityInfo.addEventListener('reduceMotionChanged', (on) => { reduceMotion = on; });
+export const prefersReducedMotion = () => reduceMotion;

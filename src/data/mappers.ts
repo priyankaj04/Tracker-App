@@ -34,6 +34,10 @@ export const fromHabit = (h: Omit<Habit, 'id'> & { id?: string }): Row => ({
   duration_min: h.durationMin, mini_version: h.miniVersion, sort_order: h.sortOrder, priority: h.priority,
 });
 
+export const fromBlock = (b: FixedBlock): Row => ({
+  id: b.id, label: b.label, weekdays: b.weekdays, start_time: b.startTime, end_time: b.endTime,
+});
+
 export const toBlock = (r: Row): FixedBlock => ({
   id: r.id, label: r.label, weekdays: r.weekdays, startTime: hhmm(r.start_time)!, endTime: hhmm(r.end_time)!,
 });

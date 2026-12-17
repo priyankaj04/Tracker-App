@@ -7,12 +7,13 @@
 //
 // Why a provider? Toasts and dialogs must draw ABOVE every screen, so they live
 // once at the root (app/_layout.tsx) and screens reach them with useFeedback().
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import { Animated, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Animated, KeyboardAvoidingView, Modal, PanResponder, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
+import { tabBarLayout } from '../logic/layout';
 import { colors } from '../theme';
-import { play, successHaptic, tapHaptic } from '../lib/effects';
+import { play, prefersReducedMotion, successHaptic, tapHaptic } from '../lib/effects';
 import { Confetti } from './confetti';
 import { Body, Button, Display } from './ui';
 
@@ -72,7 +73,7 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
     if (kind === 'pop') { tapHaptic(); return; }
     successHaptic();
     const size = kind === 'streak' ? 90 : kind === 'cheer' ? 70 : kind === 'coin' ? 36 : 28; // done: a small burst for every completed habit
-    if (size) setBurst({ id: Date.now(), size });
+    if (size && !prefersReducedMotion()) setBurst({ id: Date.now(), size }); // no confetti when the phone says "remove animations"
   }, []);
   const endBurst = useCallback(() => setBurst(null), []);
 
@@ -99,7 +100,7 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
         <Animated.View
           pointerEvents="box-none"
           accessibilityLiveRegion="polite"
-          style={[s.toast, { bottom: insets.bottom + 96, opacity: anim, transform: [
+          style={[s.toast, { bottom: tabBarLayout(insets.bottom).barTop + 16, opacity: anim, transform: [
             { translateY: anim.interpolate({ inputRange: [0, 1], outputRange: [24, 0] }) },
             { scale: anim.interpolate({ inputRange: [0, 1], outputRange: [0.9, 1] }) },
           ] }]}
@@ -139,23 +140,67 @@ export function useFeedback(): FeedbackValue {
 }
 
 /**
- * A bottom sheet: slides up over the screen with a dimmed backdrop.
- * Tap the backdrop or the ✕ (or Android back) to close.
+ * True once a form's value differs from what it was when the sheet opened.
+ * Pass it to <Sheet dirty={...}> so closing asks before throwing the changes away.
+ * (Setting state while rendering is React's own way to reset something when a prop changes.)
  */
-export function Sheet({ visible, onClose, title, kicker, children, footer, tall }: {
+export function useEdited<T>(value: T, open = true): boolean {
+  const json = JSON.stringify(value);
+  const [snap, setSnap] = useState(() => ({ open, start: json }));
+  if (snap.open !== open) setSnap({ open, start: json }); // just opened (or closed): this is the new starting point
+  return open && snap.open === open && json !== snap.start;
+}
+
+/**
+ * A bottom sheet: slides up over the screen with a dimmed backdrop.
+ * Close it with the ✕, a tap on the backdrop, Android back, or by swiping the top down.
+ * With `dirty`, closing first asks "Discard changes?" so nothing typed is lost by accident.
+ */
+export function Sheet({ visible, onClose, title, kicker, children, footer, tall, dirty }: {
   visible: boolean; onClose: () => void; title: string; kicker?: string; children: ReactNode; footer?: ReactNode;
-  tall?: boolean; // fill almost the whole screen (big forms like "Add a tracker")
+  tall?: boolean;  // fill almost the whole screen (big forms like "Add a tracker")
+  dirty?: boolean; // the form has unsaved changes
 }) {
   const insets = useSafeAreaInsets();
+  const { confirm } = useFeedback();
+  const [drag] = useState(() => new Animated.Value(0)); // how far the sheet is pulled down, in px
+
+  const requestClose = useCallback(async () => {
+    if (dirty) {
+      const ok = await confirm({ title: 'Discard changes?', message: 'What you changed here won’t be saved.', confirmLabel: 'Discard', cancelLabel: 'Keep editing', destructive: true });
+      if (!ok) {
+        Animated.spring(drag, { toValue: 0, useNativeDriver: true }).start();
+        return;
+      }
+    }
+    onClose();
+  }, [dirty, confirm, onClose, drag]);
+
+  // Swipe down on the grabber or title to close. PanResponder turns finger moves into numbers:
+  // dy = how far down the finger went, vy = how fast.
+  const pan = useMemo(() => PanResponder.create({
+    onMoveShouldSetPanResponder: (_e, g) => g.dy > 6 && Math.abs(g.dy) > Math.abs(g.dx),
+    onPanResponderMove: (_e, g) => drag.setValue(Math.max(0, g.dy)),
+    onPanResponderRelease: (_e, g) => {
+      if (g.dy > 110 || g.vy > 0.9) void requestClose();
+      else Animated.spring(drag, { toValue: 0, useNativeDriver: true }).start();
+    },
+    onPanResponderTerminate: () => Animated.spring(drag, { toValue: 0, useNativeDriver: true }).start(),
+  }), [drag, requestClose]);
+
+  // Each time the sheet opens, start from the top again.
+  useEffect(() => { if (visible) drag.setValue(0); }, [visible, drag]);
+
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose} statusBarTranslucent>
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={requestClose} statusBarTranslucent>
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }}>
-        <Pressable style={s.sheetBackdrop} onPress={onClose} accessibilityLabel="Close" accessibilityRole="button" />
-        <View style={[s.sheet, tall && { height: '94%' }, { paddingBottom: insets.bottom + 14 }]}>
+        <Pressable style={s.sheetBackdrop} onPress={requestClose} accessibilityLabel="Close" accessibilityRole="button" />
+        <Animated.View style={[s.sheet, tall && { height: '94%' }, { paddingBottom: insets.bottom + 14, transform: [{ translateY: drag }] }]}>
+          <View {...pan.panHandlers}>
           <View style={s.grabber} />
           {/* Close on the left, then kicker + title: the header from the mockups. */}
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-            <Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel="Close" style={s.close}>
+            <Pressable onPress={requestClose} accessibilityRole="button" accessibilityLabel="Close" style={s.close}>
               <Svg width={18} height={18} viewBox="0 0 24 24" fill="none" stroke={colors.ink} strokeWidth={2.6} strokeLinecap="round"><Path d="M6 6l12 12M18 6L6 18" /></Svg>
             </Pressable>
             <View style={{ flex: 1 }}>
@@ -163,11 +208,12 @@ export function Sheet({ visible, onClose, title, kicker, children, footer, tall 
               <Display size={28} style={{ lineHeight: 30 }}>{title}</Display>
             </View>
           </View>
+          </View>
           <ScrollView style={tall ? { flex: 1 } : undefined} contentContainerStyle={{ gap: 12, paddingVertical: 12 }} keyboardShouldPersistTaps="handled">
             {children}
           </ScrollView>
           {footer}
-        </View>
+        </Animated.View>
       </KeyboardAvoidingView>
     </Modal>
   );
@@ -183,7 +229,7 @@ const s = StyleSheet.create({
   tick: { width: 24, height: 24, borderRadius: 12, backgroundColor: colors.mint, alignItems: 'center', justifyContent: 'center' },
   backdrop: { flex: 1, backgroundColor: 'rgba(43,35,64,0.45)', alignItems: 'center', justifyContent: 'center', padding: 24 },
   dialog: { width: '100%', maxWidth: 380, backgroundColor: colors.bg, borderRadius: 26, padding: 20, gap: 8 },
-  danger: { backgroundColor: '#F2A08A' },
+  danger: { backgroundColor: colors.danger },
   sheetBackdrop: { flex: 1, backgroundColor: 'rgba(43,35,64,0.45)' },
   sheet: { maxHeight: '90%', backgroundColor: colors.bg, borderTopLeftRadius: 32, borderTopRightRadius: 32, paddingHorizontal: 20, paddingTop: 10 },
   grabber: { alignSelf: 'center', width: 44, height: 5, borderRadius: 3, backgroundColor: colors.line, marginBottom: 10 },

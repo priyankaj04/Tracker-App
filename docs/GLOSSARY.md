@@ -137,3 +137,21 @@
 **Interpolate**: maps an animated number onto something else. For example, 0 to 1 becomes `-4deg` to `4deg` for the flame's sway.
 
 **Splash screen**: the picture Android shows while the app starts, before any of our code runs. Configured in `app.json` (`expo-splash-screen` plugin), so changing it needs a new build.
+
+**`@expo/ui`**: Expo's package of real native controls (Jetpack Compose on Android). We use its time/date picker and menu. It's native code, so it needs a new APK.
+
+**Material (Material 3)**: Google's design system for Android. Native pickers and menus look like the rest of the phone, not like our pastel cards.
+
+**PanResponder**: React Native's way to follow a finger. It reports `dy` (how far down) and `vy` (how fast), which the sheet uses for swipe-to-close.
+
+**Safe-area inset**: the space the phone's own bars take (status bar at the top, gesture or 3-button bar at the bottom). `useSafeAreaInsets().bottom` is the bottom one.
+
+**Skeleton (loading placeholder)**: grey shapes where cards will appear, shown during the first load so the screen doesn't flash zeros.
+
+**Dirty (form)**: a form with changes that aren't saved yet. `useEdited()` works it out; `<Sheet dirty>` asks before throwing them away.
+
+**`maxFontSizeMultiplier`**: how far text may grow with the phone's text-size setting (1.4 = up to 40% bigger).
+
+**Render prop / function as children**: passing a function where children usually go, so the parent can hand values to what it draws. (We tried one for the lineup menu, then made the row its own component instead.)
+
+**Reduce motion**: an accessibility setting ("Remove animations"). Apps should skip decorative movement when it's on.

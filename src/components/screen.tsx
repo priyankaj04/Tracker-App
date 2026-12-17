@@ -5,8 +5,10 @@
 import { router } from 'expo-router';
 import type { ReactNode } from 'react';
 import { Pressable, ScrollView, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
+import { tabBarLayout } from '../logic/layout';
+import { useApp } from '../state/AppData';
 import { colors } from '../theme';
 import { Body, Display } from './ui';
 
@@ -19,6 +21,20 @@ export function Screen({ children, bg = colors.bg, refreshControl }: { children:
       </ScrollView>
     </SafeAreaView>
   );
+}
+
+/**
+ * Where the floating tab bar is on this phone (it moves up when the phone has its own bottom bar),
+ * plus room for the "timer running" bar when a timer is on. Use only in signed-in tab screens.
+ */
+export function useTabBar() {
+  const { timer } = useApp();
+  return tabBarLayout(useSafeAreaInsets().bottom, timer !== null);
+}
+
+/** Empty space at the end of a tab screen, so the last card never hides behind the tab bar. */
+export function TabSpacer({ extra = 0 }: { extra?: number }) {
+  return <View style={{ height: useTabBar().contentBottom + extra }} />;
 }
 
 export function BackIcon({ color = colors.ink }: { color?: string }) {

@@ -6,15 +6,16 @@ import { useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Circle, Path } from 'react-native-svg';
-import { Sheet, useFeedback } from '../../src/components/feedback';
+import { Sheet, useFeedback, useEdited } from '../../src/components/feedback';
 import { CoachPicker, Field, NumberStepper, Segmented, Switch, TimeStepper, toHHMM } from '../../src/components/inputs';
 import { Body, Button, CoachBadge, Display, Kicker } from '../../src/components/ui';
-import * as api from '../../src/data/api';
 import { formatMinutes, toMinutes } from '../../src/lib/time';
 import type { CoachId, Habit, LogType } from '../../src/lib/types';
 import { tapHaptic } from '../../src/lib/effects';
 import { useApp } from '../../src/state/AppData';
 import { coaches, colors } from '../../src/theme';
+import { friendlyError } from '../../src/lib/net';
+import { TabSpacer } from '../../src/components/screen';
 
 type Draft = Omit<Habit, 'id'> & { id?: string };
 const EMPTY: Draft = { name: '', logType: 'timer', unit: 'min', goalAmount: 30, daysPerWeek: 3, coach: 'rachel', preferredTime: null, durationMin: 30, miniVersion: null, sortOrder: 99, priority: false };
@@ -22,11 +23,12 @@ const EMPTY: Draft = { name: '', logType: 'timer', unit: 'min', goalAmount: 30, 
 const LOG_TYPES: { id: LogType; label: string }[] = [{ id: 'tap', label: 'Tap' }, { id: 'amount', label: 'Amount' }, { id: 'timer', label: 'Timer' }];
 
 export default function Habits() {
-  const { habits, setHabits, replanToday, todayPlan } = useApp();
+  const { habits, saveHabits, archiveHabit, replanToday, todayPlan } = useApp();
   const { toast, confirm } = useFeedback();
   const [draft, setDraft] = useState<Draft | null>(null);
   const [saving, setSaving] = useState(false);
   const replanTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const draftEdited = useEdited(draft, draft !== null); // unsaved changes in the habit dialog
 
   // After a change, today's plan is rebuilt so the change shows up on the Plan tab.
   // If you moved things by hand today, ask first: rebuilding would undo those moves.
@@ -49,14 +51,14 @@ export default function Habits() {
     if (!name) return toast('Give it a name first.');
     setSaving(true);
     try {
-      const saved = await api.saveHabit({ ...draft, name });
+      // Saved on the phone at once and sent through the outbox, so this works offline too.
+      const [saved] = await saveHabits([{ ...draft, name }]);
       const next = draft.id ? habits.map((h) => (h.id === saved.id ? saved : h)) : [...habits, saved];
-      setHabits(next);
       setDraft(null);
       const replanned = await fitIntoToday(next);
       toast(draft.id ? `${name} updated${replanned ? ' · plan refreshed' : ''}` : `${name} joined the cast`);
     } catch (e) {
-      toast(e instanceof Error ? e.message : 'Could not save. Check your internet.');
+      toast(friendlyError(e, 'Could not save.'));
     } finally {
       setSaving(false);
     }
@@ -70,14 +72,13 @@ export default function Habits() {
     });
     if (!ok) return;
     try {
-      await api.archiveHabit(h.id);
+      await archiveHabit({ ...h });
       const next = habits.filter((x) => x.id !== h.id);
-      setHabits(next);
       setDraft(null);
       await fitIntoToday(next);
       toast(`${h.name} removed`);
     } catch (e) {
-      toast(e instanceof Error ? e.message : 'Could not remove. Check your internet.');
+      toast(friendlyError(e, 'Could not remove.'));
     }
   }
 
@@ -88,8 +89,7 @@ export default function Habits() {
     const updated = { ...h, preferredTime: toHHMM(Math.max(0, Math.min(23 * 60 + 45, base + delta))) };
     const next = habits.map((x) => (x.id === h.id ? updated : x));
     tapHaptic();
-    setHabits(next); // show it at once
-    try { await api.saveHabit(updated); } catch { setHabits(habits); return toast('Could not save. Check your internet.'); }
+    await saveHabits([updated]); // shows at once; the outbox sends it when online
     if (replanTimer.current) clearTimeout(replanTimer.current);
     replanTimer.current = setTimeout(() => {
       if (todayPlan?.source === 'user') return toast(`${h.name} moved · Plan tab keeps your hand-made moves`);
@@ -146,11 +146,12 @@ export default function Habits() {
         ))}
 
         <Button title="+ Add a tracker" kind="accent" onPress={() => setDraft({ ...EMPTY, sortOrder: habits.length })} />
-        <View style={{ height: 90 }} />
+        <TabSpacer />
       </ScrollView>
 
       <Sheet
         tall
+        dirty={draftEdited}
         visible={draft !== null}
         onClose={() => setDraft(null)}
         kicker={draft?.id ? 'CAST MEMBER' : 'NEW CAST MEMBER'}

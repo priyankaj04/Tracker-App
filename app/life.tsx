@@ -17,7 +17,8 @@ import type { Habit, Mode, ModeKind } from '../src/lib/types';
 import { shortTime } from '../src/logic/history';
 import { useApp } from '../src/state/AppData';
 import { useExtras } from '../src/state/Extras';
-import { colors } from '../src/theme';
+import { colors, onPastel } from '../src/theme';
+import { friendlyError } from '../src/lib/net';
 
 const MODES: { kind: ModeKind; name: string; sub: string; days: number }[] = [
   { kind: 'exam', name: 'Exam mode', sub: 'Only your priority habits. Others pause, streaks frozen.', days: 7 },
@@ -94,7 +95,7 @@ export default function Life() {
       if (!ok) { toast('Allow calendar access in Android settings to use this'); return; }
       toast(useCal ? 'Calendar off' : 'Calendar on · events now block time');
     } catch (e) {
-      toast(missing ? 'Run 3_more.sql in Supabase first' : e instanceof Error ? e.message : 'Could not save');
+      toast(missing ? 'Run 3_more.sql in Supabase first' : friendlyError(e, 'Could not save'));
     }
   }
 
@@ -107,7 +108,7 @@ export default function Life() {
       <BackHeader kicker="PLAN SETTINGS" title="Fit life around it" />
 
       <Panel bg={colors.blue} title="Google Calendar" right={useCal ? 'connected' : 'off'}>
-        <Body size={12} weight="heavy" color="#4A3F63">These block time, so no habit is planned over them:</Body>
+        <Body size={12} weight="heavy" color={onPastel.lilac}>These block time, so no habit is planned over them:</Body>
         <View style={{ gap: 5 }}>
           {[...fixed, ...(useCal ? upcoming : [])].map((r, i) => (
             <View key={i} style={{ flexDirection: 'row', gap: 8 }}>
@@ -120,7 +121,7 @@ export default function Life() {
         <Pressable onPress={toggleCalendar} accessibilityRole="switch" accessibilityState={{ checked: useCal }} style={s.row}>
           <View style={{ flex: 1 }}>
             <Body size={14} weight="heavy">Use my phone’s calendar</Body>
-            <Body size={12} weight="heavy" color="#4A3F63">Google Calendar events on this phone. Read only.</Body>
+            <Body size={12} weight="heavy" color={onPastel.lilac}>Google Calendar events on this phone. Read only.</Body>
           </View>
           <Switch on={useCal} />
         </Pressable>

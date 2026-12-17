@@ -13,7 +13,8 @@ import type { SavingsGoal, Transaction, TxnKind } from '../../src/lib/types';
 import { budgetRows, formatRupees, leftToSpend, monthKey, monthTotals, paceCheck, rachelMoneyLine, shortLabel } from '../../src/logic/money';
 import { useMoney } from '../../src/state/Money';
 import { useStickerOfDay } from '../../src/state/useStickerOfDay';
-import { colors } from '../../src/theme';
+import { colors, onPastel } from '../../src/theme';
+import { TabSpacer } from '../../src/components/screen';
 
 const MONTH_LONG = ['JANUARY', 'FEBRUARY', 'MARCH', 'APRIL', 'MAY', 'JUNE', 'JULY', 'AUGUST', 'SEPTEMBER', 'OCTOBER', 'NOVEMBER', 'DECEMBER'];
 
@@ -63,15 +64,15 @@ export default function Money() {
           <Donut fraction={budgetTotal > 0 ? totals.spent / budgetTotal : 0} size={108} thickness={14} track={colors.bg}>
             <View style={s.donutHole}>
               <Display size={24} style={{ lineHeight: 24 }}>{budgetTotal > 0 ? `${pace.percent}%` : '—'}</Display>
-              <Body size={11} weight="heavy" color="#24533F">spent</Body>
+              <Body size={11} weight="heavy" color={onPastel.mint}>spent</Body>
             </View>
           </Donut>
           <View style={{ flex: 1, paddingRight: 64 }}>
             <Display size={20} style={{ lineHeight: 24 }}>{paceTitle}</Display>
-            <Body size={13} weight="heavy" color="#24533F" style={{ lineHeight: 18 }}>
+            <Body size={13} weight="heavy" color={onPastel.mint} style={{ lineHeight: 18 }}>
               {budgetTotal > 0 ? `${formatRupees(totals.spent)} of ${formatRupees(budgetTotal)}` : 'Tap “Where it went” to set budgets'}
             </Body>
-            <Body size={13} weight="heavy" color="#24533F" style={{ lineHeight: 18 }}>Day {pace.day} of {pace.daysInMonth}</Body>
+            <Body size={13} weight="heavy" color={onPastel.mint} style={{ lineHeight: 18 }}>Day {pace.day} of {pace.daysInMonth}</Body>
           </View>
           <View style={s.sticker}>
             <StickerSlot label="Money sticker" size={76} tint={colors.bg} tilt={6} uri={uri} cacheKey={sticker?.id} radius={18} />
@@ -108,7 +109,7 @@ export default function Money() {
             {goal ? <Body size={13} weight="heavy">{formatRupees(goal.saved)} / {formatRupees(goal.target)}</Body> : null}
           </View>
           <GrowBar value={goal && goal.target > 0 ? goal.saved / goal.target : 0} color={colors.ink} track={colors.bg} height={10} style={{ marginTop: 8 }} />
-          <Body size={12} weight="heavy" color="#5E5020" style={{ marginTop: 6 }}>Every ₹500 saved also earns 10 cups</Body>
+          <Body size={12} weight="heavy" color={onPastel.butter} style={{ marginTop: 6 }}>Every ₹500 saved also earns 10 cups</Body>
         </Pressable>
 
         <View style={{ gap: 6 }}>
@@ -137,12 +138,12 @@ export default function Money() {
                   <Body size={14} weight="heavy" numberOfLines={1}>{t.note ?? t.category}</Body>
                   <Body size={12} weight="heavy" color={colors.mute}>{when(t.txnDate)} · {t.category}{t.source === 'sms' ? ' · from SMS' : t.source === 'gmail' ? ' · from Gmail' : ''}</Body>
                 </View>
-                <Body size={14} weight="heavy" color={t.kind === 'income' ? '#24533F' : colors.ink}>{t.kind === 'expense' ? '−' : '+'}{formatRupees(t.amount)}</Body>
+                <Body size={14} weight="heavy" color={t.kind === 'income' ? onPastel.mint : colors.ink}>{t.kind === 'expense' ? '−' : '+'}{formatRupees(t.amount)}</Body>
               </Pressable>,
             ];
           })}
         </View>
-        <View style={{ height: 110 }} />
+        <TabSpacer />
       </ScrollView>
 
       <TxnSheet open={txnOpen !== null} kind={txnOpen?.kind ?? 'expense'} editing={txnOpen?.editing ?? null} onClose={() => setTxnOpen(null)} />

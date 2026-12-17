@@ -226,3 +226,52 @@ Gmail reads only each receipt email's sender, subject and Gmail's short preview 
 - **Setup quiz:** confetti when you finish it. **Weekly recap:** confetti when you showed up 5 or more days.
 - **Sign in:** the mug mark at the top, a Show/Hide button for the password, and a hint when it's under 6 characters.
 - **Touch targets:** a handful of small links and buttons (goal "No date", checklist rows, "Undo" in Internship, budget chips, Plan's time pills, Habits' − / +) are now at least 44 px tall.
+
+## 11. Release 3.3: making it solid and easier to use
+
+A polish release: no new features, but fewer ways to lose data and fewer taps.
+
+### Habits and fixed times now go through the outbox
+
+Before, saving a habit or a fixed time (College, Work) went straight to Supabase, so it failed with no internet. Now they work like logs:
+
+`habits.tsx` → `saveHabits([...])` in `AppData.tsx` → the new id is made on the phone (`Crypto.randomUUID()`) → `habits` state updates at once → `enqueue({ kind: 'upsert', table: 'habits', row, onConflict: 'id' })` → the outbox sends it when online.
+
+Same for `archiveHabit`, `saveBlock` and `deleteBlock`. `saveBlock`/`deleteBlock` return the new list of fixed times, which goes straight into `replanToday(undefined, undefined, nextBlocks)`: React state only changes on the next render, so passing the list avoids planning with the old one. Archiving sends the whole row with `archived: true`, because an upsert must also be a valid new row. The setup quiz still saves online (it runs once).
+
+### Errors in plain words
+
+`friendlyError(e, fallback)` in `src/lib/net.ts` turns any error into one sentence: offline, "the database needs an update" (a migration not run yet), "your sign-in expired", "a value is out of range", or your fallback. Toasts no longer show raw database text.
+
+### Sheets don't lose what you typed
+
+`<Sheet dirty={...}>` asks "Discard changes?" before closing over unsaved edits, whether you tap the backdrop, the ✕, Android back, or swipe down. Each form works out `dirty` with `useEdited(value, open)` (in `feedback.tsx`): it remembers the form as it was when the sheet opened and compares. Saving closes the sheet directly, so there's no question after a save.
+
+Swiping the grabber or title down now closes a sheet. That's a `PanResponder`: it reports how far (`dy`) and how fast (`vy`) the finger moved. Past 110 px or a fast flick, the sheet closes. Otherwise it springs back.
+
+### The tab bar and things that float above it
+
+`src/logic/layout.ts` works out where the floating tab bar sits from the height of the phone's own bottom bar (`useSafeAreaInsets().bottom`). `useTabBar()` and `<TabSpacer />` in `screen.tsx` use it, so Plan's move panel, the toast and the empty space at the end of each tab screen line up on every phone. Before, Plan's panel used a fixed 94 px and covered the tab bar on phones with 3-button navigation.
+
+The tab bar now has small labels. History lights up Plan and Habits lights up Home, so you always see where you are. While a timer runs, a mint bar above the tab bar (`TimerBar`) shows the habit, the time ticking, and Finish.
+
+### Home, lineup first
+
+Order: date, cups and menu → episode title and sticker → **Needs you** → **Today's lineup** → streak card → four tiles. `homeNotices()` in `src/logic/home.ts` lists what needs you, most urgent first (check-in, inbox, recap, mode). Home shows the first one, and "+N more for today" opens the rest. While the first load runs, grey shapes stand in for the cards instead of zeros. Hold a habit's name in the lineup for a menu: Log with details, Start a timer, Move on my Plan, Skip today. Skip saves a new plan version without that habit, with Undo.
+
+### The phone's own pickers and menu (`@expo/ui`)
+
+`@expo/ui` draws real Android controls (Jetpack Compose, Material style). We use it only where the phone's own control is better than ours:
+- **Time and date**: tap the underlined time in any `TimeStepper` (or the date in a `DayStepper`) and the Material clock or calendar opens (`src/components/pickers.tsx`). −15 / +15 stay for small nudges.
+- **The lineup menu** on Home (`MenuView`).
+
+It's a native package, so it needs a new APK (`eas build -p android --profile preview`). Expo Go can't show it.
+
+### Smaller things
+
+- Plan: the 6-dot handle (which suggested dragging) is now an up/down arrow, and the always-on "Tap any habit to move it" bar became one line of text.
+- The Log screen and the setup quiz move up above the keyboard (`KeyboardAvoidingView`).
+- Colours that were typed into screens are now named in `theme.ts`: `onPastel` (dark text on each pastel), `strong` (chart colours), `colors.border`, `colors.danger`.
+- `app.json` says `"userInterfaceStyle": "light"`: the app has one light design, so a phone in dark mode no longer tints built-in parts.
+- Text follows the phone's text size, up to 1.4× for body text and 1.2× for titles, so very large settings don't cut text off inside buttons.
+- With "Remove animations" on in the phone's accessibility settings, confetti, the intro and the flame's flicker are skipped (`prefersReducedMotion()` in `effects.ts`).

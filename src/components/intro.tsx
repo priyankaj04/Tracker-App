@@ -9,6 +9,7 @@ import { useEffect, useState } from 'react';
 import { Animated, Easing, Pressable, StyleSheet, View } from 'react-native';
 import Svg, { G, Path } from 'react-native-svg';
 import { colors, fonts } from '../theme';
+import { prefersReducedMotion } from '../lib/effects';
 
 const VIEWBOX = '-43 -51 300 300'; // same framing as the splash image
 
@@ -45,6 +46,7 @@ export function Intro({ onDone }: { onDone: () => void }) {
   const [fade] = useState(() => new Animated.Value(1));
 
   useEffect(() => {
+    if (prefersReducedMotion()) { onDone(); return; } // "remove animations" is on: skip the intro
     const run = Animated.sequence([
       Animated.parallel([
         Animated.sequence([

@@ -2,7 +2,7 @@
 // applications through each stage. Tap + Easy / Medium / Hard after each problem.
 import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
-import { Sheet, useFeedback } from '../src/components/feedback';
+import { Sheet, useFeedback, useEdited } from '../src/components/feedback';
 import { DayStepper, Field, NumberStepper, Segmented } from '../src/components/inputs';
 import { BackHeader, Panel, Screen } from '../src/components/screen';
 import { Body, Button, Display } from '../src/components/ui';
@@ -11,10 +11,10 @@ import type { AppStage, Application, Difficulty, Project } from '../src/lib/type
 import { STAGES, dsaSummary, pipeline } from '../src/logic/internship';
 import { useApp } from '../src/state/AppData';
 import { useExtras } from '../src/state/Extras';
-import { colors } from '../src/theme';
+import { colors, onPastel } from '../src/theme';
 
 const STAGE: Record<AppStage, { label: string; bg: string; dot: string; verb: string }> = {
-  wishlist: { label: 'Wishlist', bg: colors.soft, dot: '#E6DCCD', verb: 'Saved' },
+  wishlist: { label: 'Wishlist', bg: colors.soft, dot: colors.border, verb: 'Saved' },
   applied: { label: 'Applied', bg: colors.blue, dot: '#CFE3FA', verb: 'Applied' },
   interview: { label: 'Interview', bg: colors.butter, dot: '#FFE08A', verb: 'Interview' },
   offer: { label: 'Offer', bg: colors.mint, dot: '#8FDDB8', verb: 'Offer' },
@@ -45,7 +45,7 @@ export default function Internship() {
   return (
     <Screen>
       <BackHeader kicker="INTERNSHIP PREP" title="Road to the internship" />
-      {missing ? <Body size={13} weight="heavy" color="#6B3A1F">Run supabase/migrations/3_more.sql in Supabase to save this.</Body> : null}
+      {missing ? <Body size={13} weight="heavy" color={onPastel.peach}>Run supabase/migrations/3_more.sql in Supabase to save this.</Body> : null}
 
       <Panel bg={colors.blue} title="Coding problems" right={`this week ${sum.thisWeek} / ${target}`} onRightPress={() => setTargetOpen(true)}>
         <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8 }}>
@@ -68,7 +68,7 @@ export default function Internship() {
       </Panel>
 
       <Panel bg={colors.lilac} title="Projects" right="+ Add" onRightPress={() => setProject({ p: null })}>
-        {projects.length === 0 ? <Body size={13} weight="bold" color="#4A3F63">Add what you’re building, and move the bar as it grows.</Body> : null}
+        {projects.length === 0 ? <Body size={13} weight="bold" color={onPastel.lilac}>Add what you’re building, and move the bar as it grows.</Body> : null}
         {projects.map((p) => (
           <Pressable key={p.id} onPress={() => setProject({ p })} accessibilityRole="button" accessibilityLabel={`${p.name}, ${p.progress}%. Edit.`} style={{ gap: 4, minHeight: 44, justifyContent: 'center' }}>
             <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
@@ -134,8 +134,9 @@ function ProjectInner({ project, onClose, onSave, onDelete }: {
 }) {
   const [name, setName] = useState(project?.name ?? '');
   const [progress, setProgress] = useState(project?.progress ?? 0);
+  const dirty = useEdited([name, progress]);
   return (
-    <Sheet visible onClose={onClose} kicker="PROJECT" title={project ? project.name : 'Add a project'}
+    <Sheet visible dirty={dirty} onClose={onClose} kicker="PROJECT" title={project ? project.name : 'Add a project'}
       footer={<Button title="Save project" kind="accent" disabled={!name.trim()} onPress={() => onSave({ id: project?.id, name: name.trim(), progress })} />}>
       <Field label="Name" value={name} onChange={setName} placeholder="PERN project: auth + DB" maxLength={50} />
       <NumberStepper label="How far along" value={progress} onChange={setProgress} min={0} max={100} step={5} suffix="%" />
@@ -153,8 +154,9 @@ function AppInner({ app, onClose, onSave, onDelete }: {
   const [stage, setStage] = useState<AppStage>(app?.stage ?? 'applied');
   const [date, setDate] = useState(app?.stageDate ?? dayKey());
   const valid = company.trim() && role.trim();
+  const dirty = useEdited([company, role, stage, date]);
   return (
-    <Sheet visible tall onClose={onClose} kicker="APPLICATION" title={app ? app.company : 'Add an application'}
+    <Sheet visible tall dirty={dirty} onClose={onClose} kicker="APPLICATION" title={app ? app.company : 'Add an application'}
       footer={<Button title="Save application" kind="accent" disabled={!valid} onPress={() => onSave({ id: app?.id, company: company.trim(), role: role.trim(), stage, stageDate: date })} />}>
       <Field label="Company" value={company} onChange={setCompany} placeholder="Fintech startup" maxLength={50} />
       <Field label="Role" value={role} onChange={setRole} placeholder="SDE intern" maxLength={50} />
@@ -173,8 +175,9 @@ function AppSheet(props: { open: boolean } & Parameters<typeof AppInner>[0]) { r
 
 function TargetInner({ value, onClose, onSave }: { value: number; onClose: () => void; onSave: (n: number) => Promise<void> }) {
   const [n, setN] = useState(value);
+  const dirty = useEdited(n);
   return (
-    <Sheet visible onClose={onClose} kicker="CODING PROBLEMS" title="Weekly target" footer={<Button title="Save target" kind="accent" onPress={() => onSave(n)} />}>
+    <Sheet visible dirty={dirty} onClose={onClose} kicker="CODING PROBLEMS" title="Weekly target" footer={<Button title="Save target" kind="accent" onPress={() => onSave(n)} />}>
       <NumberStepper label="Problems a week" value={n} onChange={setN} min={1} max={200} />
     </Sheet>
   );
@@ -188,5 +191,5 @@ const s = StyleSheet.create({
   stage: { flex: 1, borderRadius: 16, paddingVertical: 8, alignItems: 'center', borderWidth: 2 },
   appRow: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: '#fff', borderWidth: 1.5, borderColor: colors.line, borderRadius: 16, paddingVertical: 10, paddingHorizontal: 14, minHeight: 56 },
   dot: { width: 12, height: 12, borderRadius: 6, borderWidth: 1.5, borderColor: colors.ink },
-  closed: { minHeight: 44, borderRadius: 12, borderWidth: 1.5, borderColor: '#E6DCCD', alignItems: 'center', justifyContent: 'center' },
+  closed: { minHeight: 44, borderRadius: 12, borderWidth: 1.5, borderColor: colors.border, alignItems: 'center', justifyContent: 'center' },
 });

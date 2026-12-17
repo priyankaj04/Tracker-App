@@ -9,10 +9,10 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
 import { Body, Button, Card, Display, Kicker, StickerSlot } from '../src/components/ui';
 import { BlockedSearchError, licenseLabel, saveSticker, searchStickers, type FoundImage } from '../src/data/stickers';
-import { OFFLINE_STICKERS, isOfflineError } from '../src/lib/net';
+import { OFFLINE_STICKERS, friendlyError, isOfflineError } from '../src/lib/net';
 import { MAX_SEASON } from '../src/logic/rewards';
 import { useApp } from '../src/state/AppData';
-import { colors, fonts } from '../src/theme';
+import { colors, fonts, onPastel } from '../src/theme';
 
 const IDEAS = ['coffee cup', 'orange couch', 'umbrella', 'guitar', 'sunflower', 'dumbbell', 'laptop', 'stack of books', 'cat', 'rainbow'];
 
@@ -60,7 +60,7 @@ export default function Stickers() {
       setMessage('Saved! It’s in your collection now.');
       setPicked(null);
     } catch (e) {
-      setMessage(isOfflineError(e) ? OFFLINE_STICKERS : e instanceof Error ? `Could not save: ${e.message}` : 'Could not save.');
+      setMessage(isOfflineError(e) ? OFFLINE_STICKERS : friendlyError(e, 'Could not save.'));
     } finally {
       setSaving(false);
     }
@@ -90,7 +90,7 @@ export default function Stickers() {
             <Body size={14} weight="heavy">Cut-outs only</Body>
             <Body size={12} color={colors.mute}>Transparent PNGs: they look most like real stickers.</Body>
           </View>
-          <View style={[s.switch, { backgroundColor: cutouts ? colors.ink : '#E6DCCD' }]}><View style={[s.knob, cutouts ? { right: 3 } : { left: 3 }]} /></View>
+          <View style={[s.switch, { backgroundColor: cutouts ? colors.ink : colors.border }]}><View style={[s.knob, cutouts ? { right: 3 } : { left: 3 }]} /></View>
         </Pressable>
 
         {results.length === 0 && !busy ? (
@@ -109,7 +109,7 @@ export default function Stickers() {
           <Card bg={colors.lilac} style={{ alignItems: 'center' }}>
             <StickerSlot label={picked.title} size={160} tint={colors.bg} uri={picked.thumbnail} tilt={4} />
             <Body weight="heavy" numberOfLines={2} style={{ textAlign: 'center', marginTop: 8 }}>{picked.title}</Body>
-            <Body size={12} color="#4A3F63" style={{ textAlign: 'center' }}>
+            <Body size={12} color={onPastel.lilac} style={{ textAlign: 'center' }}>
               {picked.creator ? `by ${picked.creator} · ` : ''}{licenseLabel(picked.license, picked.licenseVersion)}
             </Body>
             <Body size={13} weight="heavy" style={{ alignSelf: 'flex-start' }}>Season tag (optional)</Body>
@@ -159,7 +159,7 @@ const s = StyleSheet.create({
   head: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 20, paddingTop: 8 },
   back: { width: 44, height: 44, borderRadius: 14, backgroundColor: colors.soft, alignItems: 'center', justifyContent: 'center' },
   pad: { padding: 20, gap: 12 },
-  input: { flex: 1, minHeight: 48, borderWidth: 1.5, borderColor: '#E6DCCD', borderRadius: 14, paddingHorizontal: 14, fontFamily: fonts.body, fontSize: 16, color: colors.ink, backgroundColor: '#fff' },
+  input: { flex: 1, minHeight: 48, borderWidth: 1.5, borderColor: colors.border, borderRadius: 14, paddingHorizontal: 14, fontFamily: fonts.body, fontSize: 16, color: colors.ink, backgroundColor: '#fff' },
   toggle: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44 },
   switch: { width: 46, height: 28, borderRadius: 14 },
   knob: { position: 'absolute', top: 3, width: 22, height: 22, borderRadius: 11, backgroundColor: '#fff' },

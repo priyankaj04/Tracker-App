@@ -43,3 +43,7 @@ grant select, insert, update, delete on public.auto_seen to authenticated;
 alter table public.profiles add column if not exists auto jsonb not null default '{}'::jsonb;
 
 -- (profiles.sounds was added by 3_more.sql; the Settings switch uses it.)
+
+-- 4. Tell the API about the new column and table straight away
+--    (otherwise the app can say "could not find the 'auto' column ... in the schema cache").
+notify pgrst, 'reload schema';

@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { router } from 'expo-router';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
-import Svg, { Circle, Defs, Path, Pattern, Rect } from 'react-native-svg';
+import Svg, { Path, Rect } from 'react-native-svg';
 import { useFeedback } from '../../src/components/feedback';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Body, Button, Display } from '../../src/components/ui';
@@ -13,12 +13,14 @@ import type { PlanItem } from '../../src/lib/types';
 import { shortTime } from '../../src/logic/history';
 import { buildDayPlan, busySpans, findClash, wakeFor } from '../../src/logic/planner';
 import { useApp } from '../../src/state/AppData';
-import { coaches, colors } from '../../src/theme';
+import { coaches, colors, onPastel } from '../../src/theme';
+import { TabSpacer, useTabBar } from '../../src/components/screen';
 
 export default function Plan() {
   const { profile, habits, habitsById, blocks, todayPlan, todayItems, saveTodayPlan, dayExtras, logs } = useApp();
   const today = dayKey();
   const { toast, confirm } = useFeedback();
+  const { floatBottom } = useTabBar(); // the move panel floats just above the tab bar, whatever the phone
 
   // `draft` is the plan as you edit it; it only reaches Supabase when you press Save.
   const [draft, setDraft] = useState<PlanItem[]>(todayPlan?.items ?? []);
@@ -130,14 +132,17 @@ export default function Plan() {
 
         <View style={[s.banner, { backgroundColor: dirty ? colors.peach : colors.mint }]}>
           {dirty ? null : (
-            <Svg width={16} height={16} viewBox="0 0 24 24" fill="none" stroke="#24533F" strokeWidth={2.6} strokeLinecap="round" strokeLinejoin="round"><Path d="M5 12l5 5L19 7" /></Svg>
+            <Svg width={16} height={16} viewBox="0 0 24 24" fill="none" stroke={onPastel.mint} strokeWidth={2.6} strokeLinecap="round" strokeLinejoin="round"><Path d="M5 12l5 5L19 7" /></Svg>
           )}
-          <Body size={12} weight="heavy" color={dirty ? '#6B3A1F' : '#24533F'} style={{ flex: 1 }}>
+          <Body size={12} weight="heavy" color={dirty ? onPastel.peach : onPastel.mint} style={{ flex: 1 }}>
             {dirty ? 'Unsaved changes. Tap Save to keep this version.'
               : todayPlan ? `Today’s plan saved at ${savedAt} · kept in your history`
               : 'No plan yet. Add habits, or rebuild below.'}
           </Body>
         </View>
+        {rows.some((r) => r.kind === 'habit') && !sel ? (
+          <Body size={12} weight="heavy" color={colors.mute}>Tap a habit to move it earlier or later.</Body>
+        ) : null}
 
         <View style={{ gap: 5 }}>
           {rows.map((r, idx) => {
@@ -151,7 +156,7 @@ export default function Plan() {
                   <View style={[s.slot, s.busy]}>
                     <Stripes />
                     <Body size={13} weight="heavy">{r.block.label} · {shortTime(r.block.start)}–{shortTime(r.block.end)}</Body>
-                    <Body size={11} weight="heavy" color="#4A3F63">Fixed time: nothing goes here</Body>
+                    <Body size={11} weight="heavy" color={onPastel.lilac}>Fixed time: nothing goes here</Body>
                   </View>
                 </View>
                 </View>
@@ -178,16 +183,16 @@ export default function Plan() {
                     <Body size={13} weight="heavy" style={done ? { textDecorationLine: 'line-through' } : undefined}>
                       {h.name} · {r.item.duration} min{miniToday.has(h.id) ? ' · MINI' : ''}
                     </Body>
-                    <Body size={11} weight="heavy" color="#4A3F63">{done ? 'Done today' : moved ? 'Moved by you' : h.preferredTime ? 'Near your usual time' : 'Fitted into a free gap'}</Body>
+                    <Body size={11} weight="heavy" color={onPastel.lilac}>{done ? 'Done today' : moved ? 'Moved by you' : h.preferredTime ? 'Near your usual time' : 'Fitted into a free gap'}</Body>
                   </View>
                   {done ? (
                     <View style={s.doneTick}>
                       <Svg width={14} height={14} viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth={3.2} strokeLinecap="round" strokeLinejoin="round"><Path d="M5 12l5 5L19 7" /></Svg>
                     </View>
                   ) : (
-                    <Svg width={16} height={16} viewBox="0 0 24 24" fill={colors.mute}>
-                      <Circle cx={9} cy={6} r={1.6} /><Circle cx={15} cy={6} r={1.6} /><Circle cx={9} cy={12} r={1.6} />
-                      <Circle cx={15} cy={12} r={1.6} /><Circle cx={9} cy={18} r={1.6} /><Circle cx={15} cy={18} r={1.6} />
+                    // Up and down arrows: this habit can move earlier or later (tap, then use ±15).
+                    <Svg width={18} height={18} viewBox="0 0 24 24" fill="none" stroke={on ? colors.ink : colors.mute} strokeWidth={2.4} strokeLinecap="round" strokeLinejoin="round">
+                      <Path d="M8 9l4-4 4 4M8 15l4 4 4-4" />
                     </Svg>
                   )}
                 </Pressable>
@@ -203,11 +208,11 @@ export default function Plan() {
           <Button title="Calendar + modes" kind="outline" style={{ flex: 1 }} onPress={() => router.push('/life')} />
         </View>
         <Button title="Rebuild automatically" kind="soft" onPress={rebuildAsk} />
-        <View style={{ height: 190 }} />
+        <TabSpacer extra={120} />
       </ScrollView>
 
       {sel ? (
-        <View style={s.mover}>
+        <View style={[s.mover, { bottom: floatBottom }]}>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 }}>
             <Body size={15} weight="heavy" color="#fff">Move {habitsById[sel.habitId]?.name}</Body>
             <Body size={12} weight="heavy" color={clash ? '#FFB38F' : colors.mint}>
@@ -222,11 +227,7 @@ export default function Plan() {
           </View>
           <Body size={11} weight="bold" color={colors.lilac}>Hold −15 or +15 to jump a whole hour.</Body>
         </View>
-      ) : (
-        <View style={[s.mover, s.hint]}>
-          <Body size={15} weight="heavy" color="#fff">Tap any habit to move it</Body>
-        </View>
-      )}
+      ) : null}
     </SafeAreaView>
   );
 }
@@ -236,7 +237,7 @@ function MoveBtn({ label, onPress, onLong, a11y, dark, accent, disabled }: {
 }) {
   return (
     <Pressable onPress={onPress} onLongPress={onLong} disabled={disabled} accessibilityRole="button" accessibilityLabel={a11y}
-      style={({ pressed }) => [s.moveBtn, { backgroundColor: accent ? colors.accent : dark ? '#4A3F63' : colors.bg, opacity: disabled ? 0.45 : pressed ? 0.8 : 1 }]}>
+      style={({ pressed }) => [s.moveBtn, { backgroundColor: accent ? colors.accent : dark ? onPastel.lilac : colors.bg, opacity: disabled ? 0.45 : pressed ? 0.8 : 1 }]}>
       <Body size={13} weight="heavy" color={dark ? '#fff' : colors.ink}>{label}</Body>
     </Pressable>
   );
@@ -253,18 +254,32 @@ function NowLine() {
   );
 }
 
-/** Diagonal stripes for fixed times (the mockup's hatched "busy" block). */
+/**
+ * Diagonal stripes for fixed times (the mockup's hatched "busy" block).
+ * We measure the card first (onLayout), then draw plain diagonal lines at that
+ * exact size. An SVG <Pattern> with a rotate() transform and "100%" sizes is
+ * drawn only partly on Android, which left the card looking half broken.
+ */
 function Stripes() {
+  const [size, setSize] = useState({ w: 0, h: 0 });
+  const gap = 22; // horizontal distance between stripes
+  let d = '';
+  // Each line runs from bottom-left to top-right; start left of the card so
+  // the first corner is covered too.
+  for (let x = -size.h; x < size.w + gap; x += gap) d += `M${x} ${size.h}L${x + size.h} 0`;
   return (
-    <Svg style={StyleSheet.absoluteFill} width="100%" height="100%">
-      <Defs>
-        <Pattern id="busy" width={16} height={16} patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-          <Rect width={8} height={16} fill="#EEE7DC" />
-          <Rect x={8} width={8} height={16} fill="#E4DBCD" />
-        </Pattern>
-      </Defs>
-      <Rect width="100%" height="100%" fill="url(#busy)" />
-    </Svg>
+    <View
+      style={StyleSheet.absoluteFill}
+      pointerEvents="none"
+      onLayout={(e) => setSize({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })}
+    >
+      {size.w > 0 ? (
+        <Svg width={size.w} height={size.h}>
+          <Rect width={size.w} height={size.h} fill="#EEE7DC" />
+          <Path d={d} stroke="#E4DBCD" strokeWidth={8} />
+        </Svg>
+      ) : null}
+    </View>
   );
 }
 
@@ -277,9 +292,8 @@ const s = StyleSheet.create({
   time: { width: 46, textAlign: 'right', paddingTop: 8 },
   slot: { flex: 1, minHeight: 42, borderRadius: 12, paddingVertical: 5, paddingLeft: 10, paddingRight: 8, borderWidth: 2.5, borderColor: 'transparent', overflow: 'hidden' },
   movable: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  busy: { minHeight: 52, justifyContent: 'center' },
-  mover: { position: 'absolute', left: 12, right: 12, bottom: 94, backgroundColor: colors.ink, borderRadius: 24, paddingVertical: 12, paddingHorizontal: 14, gap: 8 },
-  hint: { height: 66, alignItems: 'center', justifyContent: 'center', paddingVertical: 0 },
+  busy: { minHeight: 52, justifyContent: 'center', backgroundColor: '#EEE7DC', gap: 1 },
+  mover: { position: 'absolute', left: 12, right: 12, backgroundColor: colors.ink, borderRadius: 24, paddingVertical: 12, paddingHorizontal: 14, gap: 8 },
   doneTick: { width: 24, height: 24, borderRadius: 12, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' },
   moveBtn: { flex: 1, height: 44, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
 });

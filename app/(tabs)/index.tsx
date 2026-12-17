@@ -1,30 +1,36 @@
-// Home: streak and stats first, then today's lineup, as in mockup 1.
+// Home: what needs you, then today's lineup, then streak and stats.
+// (Mockup 1 put the streak first; the owner chose "lineup first" in the Dec 2026 polish,
+// so logging is visible without scrolling.)
+import { MenuView, type MenuAction, type MenuComponentRef } from '@expo/ui/community/menu';
 import { router } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 import { Sheet, useFeedback } from '../../src/components/feedback';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { PressableScale, Body, Button, Card, CoachBadge, Display, Kicker, StickerSlot, Tag } from '../../src/components/ui';
 import { addDays, dayKey, formatMinutes, nowMinutes, prettyDay } from '../../src/lib/time';
+import { TabSpacer } from '../../src/components/screen';
 import { episodeNumber, episodeTitle } from '../../src/logic/episode';
 import { seasonInfo, totalCups } from '../../src/logic/rewards';
-import { weekStrip, weightJourney } from '../../src/logic/home';
+import { homeNotices, weekStrip, weightJourney, type Notice, type NoticeKind } from '../../src/logic/home';
 import { bestStreak, currentStreak } from '../../src/logic/streaks';
 import { showRecapCard } from '../../src/logic/recap';
 import { useExtras } from '../../src/state/Extras';
 import { Flame } from '../../src/components/flame';
 import { CountUp, GrowBar, PopIn } from '../../src/components/motion';
+import type { Habit, PlanItem } from '../../src/lib/types';
 import { useApp } from '../../src/state/AppData';
 import { useStickerOfDay } from '../../src/state/useStickerOfDay';
-import { coaches, colors, fonts } from '../../src/theme';
+import { coaches, colors, fonts, onPastel } from '../../src/theme';
 
 export default function Home() {
-  const { ready, error, profile, habits, habitsById, logs, todayPlan, todayItems, pending, timer, refresh, addStarterHabits, checkin, savedDays, logHabit, deleteLog } = useApp();
+  const { ready, error, profile, habits, habitsById, logs, todayPlan, todayItems, pending, refresh, addStarterHabits, checkin, savedDays, logHabit, deleteLog, saveTodayPlan, timer } = useApp();
   const { toast } = useFeedback();
   const today = dayKey();
   const { sticker, uri: stickerUri } = useStickerOfDay(today);
   const [menu, setMenu] = useState(false);
+  const [pulling, setPulling] = useState(false); // pull-to-refresh spinner
   const { balance, todayMode } = useExtras();
   // The check-in card shows in the morning (before noon) until you've checked in.
   const showCheckin = ready && !checkin && nowMinutes() < 12 * 60 && (todayPlan?.items.length ?? 0) > 0;
@@ -65,6 +71,13 @@ export default function Home() {
     toast(`${habitsById[habitId]?.name ?? 'Habit'} done · +${entry.cups} cups`, { undo: () => { void deleteLog(entry.id); } });
   }
 
+  // "Skip today" from a row's menu: saves a new plan version without that habit (Undo puts it back).
+  async function skipToday(habitId: string) {
+    const before = todayPlan?.items ?? [];
+    await saveTodayPlan(before.filter((i) => i.habitId !== habitId), 'user');
+    toast(`${habitsById[habitId]?.name ?? 'Habit'} skipped today · streak is safe if you log anything`, { undo: () => { void saveTodayPlan(before, 'user'); } });
+  }
+
   // A brand-new account has no habits yet: offer the starter cast.
   if (ready && habits.length === 0) {
     return (
@@ -82,6 +95,12 @@ export default function Home() {
     );
   }
 
+  // First load: grey shapes instead of zeros, so nothing looks wrong for a second.
+  if (!ready) return <HomeSkeleton />;
+
+  const notices = homeNotices({ checkin: showCheckin, toConfirm, recap: showRecapCard(new Date().getDay(), nowMinutes()), mode: todayMode });
+  async function pull() { setPulling(true); await refresh(); setPulling(false); }
+
   const strip = weekStrip(logs, today);
   const weight = weightJourney(logs, habits, today);
   const lastWeek = logs
@@ -97,7 +116,7 @@ export default function Home() {
 
   return (
     <SafeAreaView style={s.safe} edges={['top']}>
-      <ScrollView contentContainerStyle={s.pad} refreshControl={<RefreshControl refreshing={!ready} onRefresh={refresh} />}>
+      <ScrollView contentContainerStyle={s.pad} refreshControl={<RefreshControl refreshing={pulling} onRefresh={pull} />}>
         <View style={s.topRow}>
           <Body size={14} weight="heavy" color={colors.mute}>{prettyDay(today)}</Body>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
@@ -108,7 +127,9 @@ export default function Home() {
               <CountUp value={balance} style={{ fontFamily: fonts.bodyHeavy, fontSize: 13, color: colors.ink }} />
             </Pressable>
             <Pressable onPress={() => setMenu(true)} accessibilityRole="button" accessibilityLabel="Menu: habits, goals, café, settings and more" style={s.avatar} hitSlop={4}>
-              <Body size={15} weight="heavy">{name.slice(0, 1).toUpperCase()}</Body>
+              <View style={s.initial}><Body size={14} weight="heavy">{name.slice(0, 1).toUpperCase()}</Body></View>
+              {/* Three lines: says "this opens a menu". */}
+              <Svg width={16} height={16} viewBox="0 0 24 24" fill="none" stroke={colors.ink} strokeWidth={2.6} strokeLinecap="round"><Path d="M4 7h16M4 12h16M4 17h16" /></Svg>
             </Pressable>
           </View>
         </View>
@@ -121,43 +142,35 @@ export default function Home() {
           <StickerSlot label="Sticker of the day" size={92} uri={stickerUri} cacheKey={sticker?.id} />
         </View>
 
-        {pending > 0 ? <Body size={12} color={colors.mute}>{pending} change{pending > 1 ? 's' : ''} waiting to sync</Body> : null}
-        {error ? <Body size={12} color={colors.primary}>Offline? {error}</Body> : null}
+        {pending > 0 ? <Body size={12} color={colors.mute}>{pending} change{pending > 1 ? 's' : ''} saved on this phone, waiting to sync</Body> : null}
+        {error ? <Body size={12} color={colors.primary}>{error}</Body> : null}
 
-        {showCheckin ? (
-          <Pressable onPress={() => router.push('/checkin')} accessibilityRole="button" accessibilityLabel="Morning check-in: how's your energy?" style={s.checkin}>
-            <View style={{ flex: 1 }}>
-              <Body size={14} weight="heavy">Morning check-in</Body>
-              <Body size={12} weight="heavy" color="#5E5020">How’s your energy? One tap, and the plan fits the day.</Body>
-            </View>
-            <Svg width={18} height={18} viewBox="0 0 24 24" fill="none" stroke={colors.ink} strokeWidth={2.4} strokeLinecap="round" strokeLinejoin="round"><Path d="M9 6l6 6-6 6" /></Svg>
-          </Pressable>
-        ) : null}
+        <NeedsYou notices={notices} />
 
-        {timer && habitsById[timer.habitId] ? (
-          <Pressable onPress={() => router.push({ pathname: '/log/[habitId]', params: { habitId: timer.habitId, mode: 'timer' } })} style={s.timer}
-            accessibilityRole="button" accessibilityLabel={`Timer running for ${habitsById[timer.habitId].name}. Tap to finish.`}>
-            <Body size={14} weight="heavy">Timer running: {habitsById[timer.habitId].name}. Tap to finish.</Body>
+        <View style={s.lineupHead}>
+          <Display size={21}>Today&apos;s lineup</Display>
+          {stats.planned.length ? <Body size={13} weight="heavy" color={colors.mute}>{stats.doneCount} of {stats.planned.length} done</Body> : null}
+        </View>
+        {lineup.map((item) => {
+          const h = habitsById[item.habitId];
+          const done = stats.doneIds.has(item.habitId);
+          const minsLogged = stats.todays.filter((l) => l.habitId === h.id).reduce((m, l) => m + (l.durationSec ? l.durationSec / 60 : l.amount ?? 0), 0);
+          return (
+            <LineupRow key={item.habitId} item={item} h={h} done={done} minsLogged={minsLogged} timerBusy={timer !== null}
+              onQuickLog={() => quickLog(h.id)} onSkip={() => skipToday(h.id)} />
+          );
+        })}
+        {more > 0 ? (
+          <Pressable onPress={() => router.navigate('/plan')} accessibilityRole="link" style={s.more}>
+            <Body size={13} weight="heavy" color={colors.primary}>+ {more} more on your Plan</Body>
           </Pressable>
         ) : null}
-
-        {todayMode ? (
-          <Pressable onPress={() => router.push('/life')} accessibilityRole="button" style={[s.note, { backgroundColor: colors.blue }]}>
-            <Body size={14} weight="heavy">{MODE_NOTE[todayMode]}</Body>
-            <Body size={12} weight="heavy" color="#2E4A6B">Your streak is safe today. Tap to change.</Body>
-          </Pressable>
-        ) : null}
-        {showRecapCard(new Date().getDay(), nowMinutes()) ? (
-          <Pressable onPress={() => router.push('/recap')} accessibilityRole="button" style={[s.note, { backgroundColor: colors.peach }]}>
-            <Body size={14} weight="heavy">Your week, recapped</Body>
-            <Body size={12} weight="heavy" color="#6B3A1F">Days showed up, hours, cups and the week’s MVP.</Body>
-          </Pressable>
-        ) : null}
-        {toConfirm > 0 ? (
-          <Pressable onPress={() => router.push('/inbox')} accessibilityRole="button" style={[s.note, { backgroundColor: colors.mint }]}>
-            <Body size={14} weight="heavy">{toConfirm} to confirm in your inbox</Body>
-            <Body size={12} weight="heavy" color="#24533F">Their time has passed. One tap logs each.</Body>
-          </Pressable>
+        {stats.planned.length === 0 ? (
+          <View style={s.empty}>
+            <Body size={14} weight="heavy">Nothing planned today</Body>
+            <Body size={12} weight="heavy" color={colors.mute}>{todayMode ? 'A mode is on, so the day is free. Any log still counts.' : 'Any log still counts. Or fit your habits into today.'}</Body>
+            {!todayMode ? <Button title="Plan my day" kind="outline" onPress={() => router.navigate('/plan')} /> : null}
+          </View>
         ) : null}
 
         <View style={s.streak}>
@@ -167,14 +180,14 @@ export default function Home() {
             </View>
             <View style={{ flex: 1 }}>
               <Text style={s.streakNum}>{streak} <Text style={s.streakWord}>day streak</Text></Text>
-              <Body size={13} weight="heavy" color="#4A3F63">Best: {bestStreak(logs, undefined, savedDays)} days</Body>
+              <Body size={13} weight="heavy" color={onPastel.lilac}>Best: {bestStreak(logs, undefined, savedDays)} days</Body>
             </View>
           </View>
           <View style={{ flexDirection: 'row', gap: 6 }}>
             {strip.map((d) => (
               <View key={d.day} style={{ flex: 1, alignItems: 'center' }}>
                 <View style={[s.stripBar, { backgroundColor: d.state === 'done' ? colors.primary : d.state === 'today' ? colors.accent : colors.bg }]} />
-                <Body size={11} weight="heavy" color="#4A3F63">{d.label}</Body>
+                <Body size={11} weight="heavy" color={onPastel.lilac}>{d.label}</Body>
               </View>
             ))}
           </View>
@@ -183,86 +196,30 @@ export default function Home() {
 
         <View style={s.grid}>
           <View style={[s.tile, { backgroundColor: colors.butter }]}>
-            <Body size={12} weight="heavy" color="#5E5020">Season {season.season}</Body>
+            <Body size={12} weight="heavy" color={onPastel.butter}>Season {season.season}</Body>
             <Display size={24} style={s.tileNum}>{season.into} / {season.needed}</Display>
             <GrowBar value={season.progress} color={colors.ink} track={colors.bg} height={6} style={{ marginTop: 6 }} />
           </View>
           <View style={[s.tile, { backgroundColor: colors.blue }]}>
-            <Body size={12} weight="heavy" color="#2E4A6B">This week</Body>
+            <Body size={12} weight="heavy" color={onPastel.blue}>This week</Body>
             <Display size={24} style={s.tileNum}>{(stats.weekMinutes / 60).toFixed(1)} hrs</Display>
-            <Body size={12} weight="heavy" color="#2E4A6B">{weekDiff >= 0 ? '+' : '−'}{Math.abs(weekDiff).toFixed(1)} vs last week</Body>
+            <Body size={12} weight="heavy" color={onPastel.blue}>{weekDiff >= 0 ? '+' : '−'}{Math.abs(weekDiff).toFixed(1)} vs last week</Body>
           </View>
         </View>
         <View style={s.grid}>
           <View style={[s.tile, { backgroundColor: colors.mint }]}>
-            <Body size={12} weight="heavy" color="#24533F">Habits today</Body>
+            <Body size={12} weight="heavy" color={onPastel.mint}>Habits today</Body>
             <Display size={24} style={s.tileNum}>{stats.doneCount} of {stats.planned.length}</Display>
-            <Body size={12} weight="heavy" color="#24533F">{allDone ? 'All done!' : behind ? 'A little behind' : 'On track'}</Body>
+            <Body size={12} weight="heavy" color={onPastel.mint}>{allDone ? 'All done!' : behind ? 'A little behind' : 'On track'}</Body>
           </View>
           <View style={[s.tile, { backgroundColor: colors.peach }]}>
-            <Body size={12} weight="heavy" color="#6B3A1F">Weight journey</Body>
+            <Body size={12} weight="heavy" color={onPastel.peach}>Weight journey</Body>
             <Display size={24} style={s.tileNum}>{weight ? `${weight.change > 0 ? '+' : weight.change < 0 ? '−' : ''}${Math.abs(weight.change)} kg` : '—'}</Display>
-            <Body size={12} weight="heavy" color="#6B3A1F">{weight ? `since ${weight.since}` : 'log your weight twice'}</Body>
+            <Body size={12} weight="heavy" color={onPastel.peach}>{weight ? `since ${weight.since}` : 'log your weight twice'}</Body>
           </View>
         </View>
 
-        <View style={s.lineupHead}>
-          <Display size={21}>Today&apos;s lineup</Display>
-          {more > 0 ? (
-            <Pressable onPress={() => router.navigate('/plan')} accessibilityRole="link" hitSlop={8}>
-              <Body size={13} weight="heavy" style={{ textDecorationLine: 'underline' }}>+ {more} more</Body>
-            </Pressable>
-          ) : null}
-        </View>
-        {lineup.map((item) => {
-          const h = habitsById[item.habitId];
-          const done = stats.doneIds.has(item.habitId);
-          const minsLogged = stats.todays.filter((l) => l.habitId === h.id).reduce((m, l) => m + (l.durationSec ? l.durationSec / 60 : l.amount ?? 0), 0);
-          const timed = h.logType === 'timer';
-          return (
-            <View key={item.habitId} style={s.habit}>
-              <Pressable onPress={() => router.push({ pathname: '/log/[habitId]', params: { habitId: h.id, mode: 'default' } })}
-                accessibilityRole="button" accessibilityLabel={`Log ${h.name}`} style={s.habitMain}>
-                <CoachBadge coach={h.coach} />
-                <View style={{ flex: 1 }}>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                    <Body size={15} weight="heavy" color={done ? '#8A8099' : colors.ink} style={done ? s.struck : undefined}>{h.name}</Body>
-                    {item.mini ? <Tag bg={colors.butter}>MINI</Tag> : null}
-                  </View>
-                  <Body size={12} color={colors.mute}>
-                    {formatMinutes(item.start)} · {done && minsLogged ? `${Math.round(minsLogged)} ${h.unit === 'min' || timed ? 'min' : h.unit} logged`
-                      : item.mini && h.miniVersion ? h.miniVersion : `goal ${item.duration} min`}
-                  </Body>
-                </View>
-              </Pressable>
-              {done ? (
-                <PopIn>
-                  <View style={[s.round, { width: 36, height: 36, backgroundColor: colors.primary }]} accessibilityLabel="Done">
-                    <Svg width={18} height={18} viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round"><Path d="M5 12l5 5L19 7" /></Svg>
-                  </View>
-                </PopIn>
-              ) : (
-                <PressableScale scaleTo={0.85} haptic="press"
-                  onPress={() => (h.logType === 'tap' ? quickLog(h.id) : router.push({ pathname: '/log/[habitId]', params: { habitId: h.id, mode: timed ? 'timer' : 'default' } }))}
-                  onLongPress={() => router.push({ pathname: '/log/[habitId]', params: { habitId: h.id, mode: 'default' } })}
-                  accessibilityRole="button" accessibilityLabel={timed ? `Start timer for ${h.name}` : h.logType === 'tap' ? `Done: ${h.name}` : `Log ${h.name}`}
-                  accessibilityHint={h.logType === 'tap' ? 'Logs it with one tap. Hold to add details.' : undefined} style={[s.round, { backgroundColor: colors.ink }]}>
-                  {timed
-                    ? <Svg width={16} height={16} viewBox="0 0 24 24" fill="#fff"><Path d="M7 4l13 8-13 8z" /></Svg>
-                    : <Svg width={16} height={16} viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth={3} strokeLinecap="round"><Path d="M12 5v14M5 12h14" /></Svg>}
-                </PressableScale>
-              )}
-            </View>
-          );
-        })}
-        {stats.planned.length === 0 ? (
-          <View style={s.empty}>
-            <Body size={14} weight="heavy">Nothing planned today</Body>
-            <Body size={12} weight="heavy" color={colors.mute}>{todayMode ? 'A mode is on, so the day is free. Any log still counts.' : 'Any log still counts. Or fit your habits into today.'}</Body>
-            {!todayMode ? <Button title="Plan my day" kind="outline" onPress={() => router.navigate('/plan')} /> : null}
-          </View>
-        ) : null}
-        <View style={{ height: 110 }} />
+        <TabSpacer />
       </ScrollView>
 
       <Sheet visible={menu} onClose={() => setMenu(false)} kicker={name.toUpperCase()} title="Backstage">
@@ -291,16 +248,133 @@ export default function Home() {
   );
 }
 
-const MODE_NOTE = { exam: 'Exam mode: only your priority habits today', travel: 'Travel mode: mini versions today', sick: 'Sick day: rest, nothing is planned' } as const;
+/**
+ * One row of Today's lineup. Tap the name to log with details, tap the round button to log
+ * (or start the timer), hold the name for a menu: the phone's own Material menu, from @expo/ui.
+ */
+function LineupRow({ item, h, done, minsLogged, timerBusy, onQuickLog, onSkip }: {
+  item: PlanItem; h: Habit; done: boolean; minsLogged: number; timerBusy: boolean; onQuickLog: () => void; onSkip: () => void;
+}) {
+  const menu = useRef<MenuComponentRef>(null);
+  const openMenu = () => menu.current?.show(); // runs only on a long press
+  const timed = h.logType === 'timer';
+  const actions: MenuAction[] = [
+    { id: 'details', title: 'Log with details' },
+    { id: 'timer', title: 'Start a timer', attributes: { hidden: !timed || done || timerBusy } },
+    { id: 'plan', title: 'Move on my Plan' },
+    { id: 'skip', title: 'Skip today', attributes: { hidden: done } },
+  ];
+  function pick(id: string) {
+    if (id === 'details') router.push({ pathname: '/log/[habitId]', params: { habitId: h.id, mode: 'default' } });
+    if (id === 'timer') router.push({ pathname: '/log/[habitId]', params: { habitId: h.id, mode: 'timer' } });
+    if (id === 'plan') router.navigate('/plan');
+    if (id === 'skip') onSkip();
+  }
+  return (
+    <View style={s.habit}>
+      <Pressable onPress={() => router.push({ pathname: '/log/[habitId]', params: { habitId: h.id, mode: 'default' } })}
+        onLongPress={openMenu} accessibilityHint="Hold for more: start a timer, move it, or skip today"
+        accessibilityRole="button" accessibilityLabel={`Log ${h.name}`} style={s.habitMain}>
+        <CoachBadge coach={h.coach} />
+        <View style={{ flex: 1 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            <Body size={15} weight="heavy" color={done ? '#8A8099' : colors.ink} style={done ? s.struck : undefined}>{h.name}</Body>
+            {item.mini ? <Tag bg={colors.butter}>MINI</Tag> : null}
+          </View>
+          <Body size={12} color={colors.mute}>
+            {formatMinutes(item.start)} · {done && minsLogged ? `${Math.round(minsLogged)} ${h.unit === 'min' || timed ? 'min' : h.unit} logged`
+              : item.mini && h.miniVersion ? h.miniVersion : `goal ${item.duration} min`}
+          </Body>
+        </View>
+      </Pressable>
+      {done ? (
+        <PopIn>
+          <View style={[s.round, { width: 36, height: 36, backgroundColor: colors.primary }]} accessibilityLabel="Done">
+            <Svg width={18} height={18} viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round"><Path d="M5 12l5 5L19 7" /></Svg>
+          </View>
+        </PopIn>
+      ) : (
+        <PressableScale scaleTo={0.85} haptic="press"
+          onPress={() => (h.logType === 'tap' ? onQuickLog() : router.push({ pathname: '/log/[habitId]', params: { habitId: h.id, mode: timed ? 'timer' : 'default' } }))}
+          onLongPress={() => router.push({ pathname: '/log/[habitId]', params: { habitId: h.id, mode: 'default' } })}
+          accessibilityRole="button" accessibilityLabel={timed ? `Start timer for ${h.name}` : h.logType === 'tap' ? `Done: ${h.name}` : `Log ${h.name}`}
+          accessibilityHint={h.logType === 'tap' ? 'Logs it with one tap. Hold to add details.' : undefined} style={[s.round, { backgroundColor: colors.ink }]}>
+          {timed
+            ? <Svg width={16} height={16} viewBox="0 0 24 24" fill="#fff"><Path d="M7 4l13 8-13 8z" /></Svg>
+            : <Svg width={16} height={16} viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth={3} strokeLinecap="round"><Path d="M12 5v14M5 12h14" /></Svg>}
+        </PressableScale>
+      )}
+      {/* An invisible 1 px anchor: the menu drops down from the row's lower left corner. */}
+      <MenuView ref={menu} actions={actions} onPressAction={(e) => pick(e.nativeEvent.event)} style={s.menuAnchor}>
+        <View style={{ width: 1, height: 1 }} />
+      </MenuView>
+    </View>
+  );
+}
+
+// Each kind of notice keeps its own pastel, and opens its own screen.
+const NOTICE: Record<NoticeKind, { bg: string; ink: string; href: '/checkin' | '/inbox' | '/recap' | '/life' }> = {
+  checkin: { bg: colors.butter, ink: onPastel.butter, href: '/checkin' },
+  inbox: { bg: colors.mint, ink: onPastel.mint, href: '/inbox' },
+  recap: { bg: colors.peach, ink: onPastel.peach, href: '/recap' },
+  mode: { bg: colors.blue, ink: onPastel.blue, href: '/life' },
+};
+
+/**
+ * "Needs you": the most urgent notice, with the rest behind "+N more".
+ * One row instead of a stack of banners, so the lineup stays near the top.
+ */
+function NeedsYou({ notices }: { notices: Notice[] }) {
+  const [open, setOpen] = useState(false);
+  if (!notices.length) return null;
+  const shown = open ? notices : notices.slice(0, 1);
+  return (
+    <View style={{ gap: 6 }}>
+      {shown.map((n) => (
+        <Pressable key={n.kind} onPress={() => router.push(NOTICE[n.kind].href)} accessibilityRole="button" accessibilityLabel={`${n.title}. ${n.sub}`}
+          style={[s.note, { backgroundColor: NOTICE[n.kind].bg }]}>
+          <View style={{ flex: 1 }}>
+            <Body size={14} weight="heavy">{n.title}</Body>
+            <Body size={12} weight="heavy" color={NOTICE[n.kind].ink}>{n.sub}</Body>
+          </View>
+          <Svg width={18} height={18} viewBox="0 0 24 24" fill="none" stroke={colors.ink} strokeWidth={2.4} strokeLinecap="round" strokeLinejoin="round"><Path d="M9 6l6 6-6 6" /></Svg>
+        </Pressable>
+      ))}
+      {notices.length > 1 ? (
+        <Pressable onPress={() => setOpen(!open)} accessibilityRole="button" accessibilityState={{ expanded: open }} style={s.moreNotes}>
+          <Body size={12} weight="heavy" color={colors.primary}>{open ? 'Show less' : `+${notices.length - 1} more for today`}</Body>
+        </Pressable>
+      ) : null}
+    </View>
+  );
+}
+
+/** Grey shapes in the places the real cards will appear, while the first load runs. */
+function HomeSkeleton() {
+  const block = (h: number, w: number | `${number}%` = '100%', r = 18) => <View style={{ height: h, width: w, borderRadius: r, backgroundColor: colors.soft }} />;
+  return (
+    <SafeAreaView style={s.safe} edges={['top']}>
+      <View style={s.pad} accessible accessibilityLabel="Loading your day">
+        <View style={s.topRow}>{block(16, 110, 8)}{block(32, 120, 16)}</View>
+        <View style={{ flexDirection: 'row', gap: 12, alignItems: 'center' }}>
+          <View style={{ flex: 1, gap: 8 }}>{block(12, 140, 6)}{block(52, '90%', 12)}</View>
+          {block(92, 92, 22)}
+        </View>
+        {block(22, 150, 8)}
+        {block(62)}{block(62)}{block(62)}
+        {block(150, '100%', 24)}
+      </View>
+    </SafeAreaView>
+  );
+}
 
 const s = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.bg },
   pad: { paddingTop: 22, paddingHorizontal: 20, gap: 12 },
   topRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   cups: { flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: colors.butter, borderRadius: 99, paddingVertical: 5, paddingHorizontal: 10 },
-  avatar: { width: 36, height: 36, borderRadius: 18, backgroundColor: colors.lilac, alignItems: 'center', justifyContent: 'center' },
-  checkin: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: colors.butter, borderRadius: 20, paddingVertical: 12, paddingHorizontal: 14, minHeight: 56 },
-  timer: { backgroundColor: colors.mint, borderRadius: 20, paddingVertical: 12, paddingHorizontal: 14, minHeight: 48, justifyContent: 'center' },
+  avatar: { flexDirection: 'row', alignItems: 'center', gap: 4, height: 40, paddingLeft: 2, paddingRight: 8, borderRadius: 20, backgroundColor: colors.soft },
+  initial: { width: 36, height: 36, borderRadius: 18, backgroundColor: colors.lilac, alignItems: 'center', justifyContent: 'center' },
   streak: { backgroundColor: colors.lilac, borderRadius: 24, paddingVertical: 16, paddingHorizontal: 18, gap: 10 },
   flame: { width: 62, height: 62, borderRadius: 20, backgroundColor: colors.bg, alignItems: 'center', justifyContent: 'center' },
   streakNum: { fontFamily: fonts.display, fontSize: 40, lineHeight: 42, color: colors.ink },
@@ -316,6 +390,9 @@ const s = StyleSheet.create({
   habitMain: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 44 },
   struck: { textDecorationLine: 'line-through' },
   round: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
-  note: { borderRadius: 18, paddingVertical: 10, paddingHorizontal: 14, gap: 2, minHeight: 56, justifyContent: 'center' },
+  note: { flexDirection: 'row', alignItems: 'center', gap: 10, borderRadius: 18, paddingVertical: 10, paddingHorizontal: 14, minHeight: 56 },
+  moreNotes: { minHeight: 36, justifyContent: 'center', alignSelf: 'flex-start', paddingHorizontal: 4 },
+  menuAnchor: { position: 'absolute', left: 24, bottom: 4 },
+  more: { minHeight: 44, justifyContent: 'center', alignItems: 'center' },
   menuRow: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 60, backgroundColor: '#fff', borderWidth: 1.5, borderColor: colors.line, borderRadius: 18, paddingHorizontal: 14 },
 });

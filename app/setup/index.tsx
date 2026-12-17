@@ -7,7 +7,7 @@
 //   1 coaches · 2 sleep · 3 wake · 4 college/work · 5 goals · 6 days a week + priorities
 import { router } from 'expo-router';
 import { useMemo, useState, type ReactNode } from 'react';
-import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
 import { useFeedback } from '../../src/components/feedback';
@@ -16,7 +16,8 @@ import { WEEKDAY_SHORT, formatMinutes, toMinutes } from '../../src/lib/time';
 import type { CoachId } from '../../src/lib/types';
 import { quizProblems, quizToSetup, type QuizAnswers } from '../../src/logic/setup';
 import { useApp } from '../../src/state/AppData';
-import { COACH_IDS, coaches, colors, fonts } from '../../src/theme';
+import { COACH_IDS, coaches, colors, fonts, onPastel } from '../../src/theme';
+import { friendlyError } from '../../src/lib/net';
 
 const STEPS = 6;
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -52,7 +53,7 @@ export default function Setup() {
   const [adding, setAdding] = useState(false);
   async function addStarters() {
     setAdding(true);
-    try { await addStarterHabits(); } catch (e) { setError(e instanceof Error ? e.message : 'Could not add them. Are you online?'); }
+    try { await addStarterHabits(); } catch (e) { setError(friendlyError(e, 'Could not add them. Are you online?')); }
     setAdding(false);
   }
   const starterOffer = habits.length === 0 ? (
@@ -101,7 +102,7 @@ export default function Setup() {
       toast('All set. Episode 1 starts now.');
       router.replace('/');
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not save. Are you online?');
+      setError(friendlyError(e, 'Could not save. Are you online?'));
     } finally {
       setSaving(false);
     }
@@ -123,16 +124,18 @@ export default function Setup() {
           </Svg>
         </Pressable>
         <View style={s.progress} accessibilityRole="progressbar" accessibilityValue={{ min: 1, max: STEPS, now: step }}>
-          {Array.from({ length: STEPS }, (_, i) => <View key={i} style={[s.seg, { backgroundColor: i < step ? colors.primary : '#E6DCCD' }]} />)}
+          {Array.from({ length: STEPS }, (_, i) => <View key={i} style={[s.seg, { backgroundColor: i < step ? colors.primary : colors.border }]} />)}
         </View>
         <Body size={13} weight="heavy" color={colors.mute}>{step} of {STEPS}</Body>
       </View>
 
+      {/* Pushes the questions and the Next button up above the keyboard while typing. */}
+      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }}>
       <ScrollView contentContainerStyle={s.pad} keyboardShouldPersistTaps="handled">
         <View style={[s.ask, { backgroundColor: coaches[q.coach].color }]}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
             <View style={s.avatar}><Body size={20} weight="heavy">{coaches[q.coach].name[0]}</Body></View>
-            <Body size={13} weight="heavy" color="#4A3F63">{coaches[q.coach].name.toUpperCase()} · {q.role}</Body>
+            <Body size={13} weight="heavy" color={onPastel.lilac}>{coaches[q.coach].name.toUpperCase()} · {q.role}</Body>
           </View>
           <Display size={30}>{q.title}</Display>
           <Body size={14} color="#3B3152">{q.line}</Body>
@@ -213,6 +216,7 @@ export default function Setup() {
           </Pressable>
         ) : null}
       </View>
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }
@@ -314,10 +318,10 @@ const s = StyleSheet.create({
   ask: { borderRadius: 28, paddingHorizontal: 18, paddingVertical: 16, gap: 10 },
   avatar: { width: 48, height: 48, borderRadius: 24, backgroundColor: colors.bg, alignItems: 'center', justifyContent: 'center' },
   grid3: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  time: { width: '31.5%', height: 48, borderRadius: 14, borderWidth: 2, borderColor: '#E6DCCD', backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center' },
+  time: { width: '31.5%', height: 48, borderRadius: 14, borderWidth: 2, borderColor: colors.border, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center' },
   timeOn: { backgroundColor: colors.ink, borderColor: colors.ink },
-  day: { minWidth: 46, height: 44, borderRadius: 12, borderWidth: 2, borderColor: '#E6DCCD', backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center', paddingHorizontal: 8 },
-  input: { minHeight: 48, borderWidth: 1.5, borderColor: '#E6DCCD', borderRadius: 14, paddingHorizontal: 14, fontFamily: fonts.body, fontSize: 16, color: colors.ink, backgroundColor: '#fff' },
+  day: { minWidth: 46, height: 44, borderRadius: 12, borderWidth: 2, borderColor: colors.border, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center', paddingHorizontal: 8 },
+  input: { minHeight: 48, borderWidth: 1.5, borderColor: colors.border, borderRadius: 14, paddingHorizontal: 14, fontFamily: fonts.body, fontSize: 16, color: colors.ink, backgroundColor: '#fff' },
   offer: { gap: 8, backgroundColor: colors.card, borderWidth: 1.5, borderColor: colors.line, borderRadius: 18, padding: 14 },
   hint: { backgroundColor: colors.butter, borderRadius: 18, paddingHorizontal: 14, paddingVertical: 12 },
   habitRow: { gap: 8, backgroundColor: colors.card, borderWidth: 1.5, borderColor: colors.line, borderRadius: 18, padding: 10 },

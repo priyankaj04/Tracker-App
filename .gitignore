@@ -48,3 +48,10 @@ yarn-error.*
 /assets/icon-tall.png
 /assets/icon.png
 /assets/android-icon-foreground.png
+
+# Android signing key (Gmail sign-in is registered to its SHA-1). Never commit; back it up.
+credentials.json
+/credentials/
+
+# Google OAuth client secret downloads: never commit
+client_secret_*.json

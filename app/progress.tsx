@@ -4,17 +4,17 @@
 import { Image } from 'expo-image';
 import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
-import { Sheet, useFeedback } from '../src/components/feedback';
+import { Sheet, useFeedback, useEdited } from '../src/components/feedback';
 import { Field } from '../src/components/inputs';
 import { BackHeader, Panel, PlusIcon, Screen } from '../src/components/screen';
 import { Body, Button, Display } from '../src/components/ui';
-import { isOfflineError } from '../src/lib/net';
+import { friendlyError, isOfflineError } from '../src/lib/net';
 import { MONTH_SHORT, daysBetween, parseDay } from '../src/lib/time';
 import type { Habit, ProgressPhoto } from '../src/lib/types';
 import { insights } from '../src/logic/insights';
 import { useApp } from '../src/state/AppData';
 import { useExtras } from '../src/state/Extras';
-import { coaches, colors } from '../src/theme';
+import { coaches, colors, onPastel } from '../src/theme';
 
 const short = (d: string) => `${parseDay(d).getDate()} ${MONTH_SHORT[parseDay(d).getMonth()]}`;
 const TONE = { blue: colors.blue, butter: colors.butter, mint: colors.mint } as const;
@@ -55,7 +55,7 @@ export default function Progress() {
   return (
     <Screen>
       <BackHeader kicker="PROGRESS + INSIGHTS" title="Look how far you came" />
-      {missing ? <Body size={13} weight="heavy" color="#6B3A1F">Run supabase/migrations/3_more.sql in Supabase to save photos.</Body> : null}
+      {missing ? <Body size={13} weight="heavy" color={onPastel.peach}>Run supabase/migrations/3_more.sql in Supabase to save photos.</Body> : null}
 
       {groups.length === 0 ? (
         <Panel title="Your gallery" right="same subject, over time">
@@ -97,7 +97,7 @@ export default function Progress() {
         try {
           const p = await addPhoto(habitId, caption);
           if (p) { setAdding(false); toast('Photo added to your gallery'); }
-        } catch (e) { toast(isOfflineError(e) ? 'You’re offline. Photos need internet to upload.' : e instanceof Error ? e.message : 'Could not add the photo'); }
+        } catch (e) { toast(isOfflineError(e) ? 'You’re offline. Photos need internet to upload.' : friendlyError(e, 'Could not add the photo')); }
       }} />
 
       {viewing ? (
@@ -114,8 +114,9 @@ function AddInner({ habits, onClose, onAdd }: { habits: Habit[]; onClose: () => 
   const [habitId, setHabitId] = useState<string | null>(habits[0]?.id ?? null);
   const [caption, setCaption] = useState('');
   const [busy, setBusy] = useState(false);
+  const dirty = useEdited(caption);
   return (
-    <Sheet visible onClose={onClose} kicker="PROGRESS GALLERY" title="Add a photo"
+    <Sheet visible dirty={dirty} onClose={onClose} kicker="PROGRESS GALLERY" title="Add a photo"
       footer={<Button title={busy ? 'Uploading…' : 'Pick a photo'} kind="accent" disabled={busy}
         onPress={async () => { setBusy(true); await onAdd(habitId, caption.trim() || null); setBusy(false); }} />}>
       <Body size={13} weight="heavy">Which habit is it for?</Body>
@@ -143,7 +144,7 @@ const s = StyleSheet.create({
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   cell: { width: '31.5%', gap: 4 },
   photo: { aspectRatio: 1, borderRadius: 16, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
-  add: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, minHeight: 52, borderRadius: 18, borderWidth: 2, borderStyle: 'dashed', borderColor: '#E6DCCD' },
+  add: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, minHeight: 52, borderRadius: 18, borderWidth: 2, borderStyle: 'dashed', borderColor: colors.border },
   insight: { borderRadius: 14, paddingVertical: 10, paddingHorizontal: 14 },
   chip: { minHeight: 44, borderRadius: 14, paddingHorizontal: 14, justifyContent: 'center', borderWidth: 2.5 },
   big: { width: '100%', aspectRatio: 1, borderRadius: 18 },

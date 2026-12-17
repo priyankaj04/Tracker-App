@@ -13,7 +13,7 @@ import { applyEnergy, isLowEnergy } from '../src/logic/energy';
 import { tapHaptic } from '../src/lib/effects';
 import { useApp } from '../src/state/AppData';
 import { useStickerOfDay } from '../src/state/useStickerOfDay';
-import { coaches, colors } from '../src/theme';
+import { coaches, colors, onPastel } from '../src/theme';
 
 const LEVELS: { id: Energy; label: string; bg: string }[] = [
   { id: 'drained', label: 'Drained', bg: colors.soft },
@@ -100,7 +100,7 @@ export default function Checkin() {
                 <View key={item.habitId} style={[s.row, { backgroundColor: coaches[h.coach].color }]}>
                   <View style={{ flex: 1 }}>
                     <Body size={14} weight="heavy">{mini ? `${h.name} → ${h.miniVersion}` : `${h.name} · ${item.duration} min`}</Body>
-                    <Body size={11} color="#4A3F63">{why}</Body>
+                    <Body size={11} color={onPastel.lilac}>{why}</Body>
                   </View>
                   <Tag>{mini ? 'MINI' : 'FULL'}</Tag>
                 </View>

@@ -12,6 +12,7 @@ import { enqueue } from '../data/queue';
 import { dayKey } from '../lib/time';
 import type { Budget, SavingsGoal, Subscription, Transaction } from '../lib/types';
 import { scheduleRenewalReminders } from '../notifications';
+import { friendlyError } from '../lib/net';
 
 interface MoneyValue {
   ready: boolean;
@@ -55,7 +56,7 @@ export function MoneyProvider({ children }: { children: ReactNode }) {
       ]);
       setTxns(t); setBudgets(b); setGoals(g); setSubs(s); setError(null);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not load money');
+      setError(friendlyError(e, 'Could not load money'));
     } finally {
       setReady(true);
     }

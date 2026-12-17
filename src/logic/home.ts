@@ -1,6 +1,6 @@
 // Small Home-screen rules (mockup 1), as pure functions. Tested in scripts/test-logic.ts.
 import { MONTH_SHORT, addDays, parseDay } from '../lib/time';
-import type { Habit, LogEntry } from '../lib/types';
+import type { Habit, LogEntry, ModeKind } from '../lib/types';
 
 export type StripState = 'done' | 'today' | 'empty';
 
@@ -30,4 +30,26 @@ export function weightJourney(logs: LogEntry[], habits: Habit[], today: string):
   if (base === latest) return null;
   const d = parseDay(base.logDate);
   return { change: Math.round(((latest.amount ?? 0) - (base.amount ?? 0)) * 10) / 10, since: `${d.getDate()} ${MONTH_SHORT[d.getMonth()]}` };
+}
+
+export type NoticeKind = 'checkin' | 'inbox' | 'recap' | 'mode';
+export interface Notice { kind: NoticeKind; title: string; sub: string }
+
+const MODE_TITLE: Record<ModeKind, string> = {
+  exam: 'Exam mode: only your priority habits today',
+  travel: 'Travel mode: mini versions today',
+  sick: 'Sick day: rest, nothing is planned',
+};
+
+/**
+ * The "Needs you" row on Home: every notice that applies now, most urgent first.
+ * Things you can act on come before things that only inform you.
+ */
+export function homeNotices(a: { checkin: boolean; toConfirm: number; recap: boolean; mode: ModeKind | null }): Notice[] {
+  const list: Notice[] = [];
+  if (a.checkin) list.push({ kind: 'checkin', title: 'Morning check-in', sub: 'How’s your energy? One tap, and the plan fits the day.' });
+  if (a.toConfirm > 0) list.push({ kind: 'inbox', title: `${a.toConfirm} to confirm in your inbox`, sub: 'Their time has passed. One tap logs each.' });
+  if (a.recap) list.push({ kind: 'recap', title: 'Your week, recapped', sub: 'Days showed up, hours, cups and the week’s MVP.' });
+  if (a.mode) list.push({ kind: 'mode', title: MODE_TITLE[a.mode], sub: 'Your streak is safe today. Tap to change.' });
+  return list;
 }

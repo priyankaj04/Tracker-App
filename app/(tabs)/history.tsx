@@ -15,10 +15,11 @@ import { episodeNumber, episodeTitle } from '../../src/logic/episode';
 import { historyRows, shortTime } from '../../src/logic/history';
 import { useApp } from '../../src/state/AppData';
 import { useStickerOfDay } from '../../src/state/useStickerOfDay';
-import { colors } from '../../src/theme';
+import { colors, onPastel } from '../../src/theme';
+import { TabSpacer } from '../../src/components/screen';
 
 const DAYS_SHOWN = 6;
-const TONE = { ok: '#24533F', moved: '#B4532A', skipped: '#8A3A3A' };
+const TONE = { ok: onPastel.mint, moved: '#B4532A', skipped: '#8A3A3A' };
 const STRONG: Record<CoachId, string> = { chandler: '#7FAEE6', joey: '#F2CD4A', ross: '#EE9AB4', phoebe: '#6CC9A0', rachel: '#F4A57E', monica: '#B9A5EC' };
 const WEEKDAY_LONG = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const minuteOf = (iso: string) => { const d = new Date(iso); return d.getHours() * 60 + d.getMinutes(); };
@@ -114,7 +115,7 @@ export default function History() {
 
         <View style={s.hero}>
           <View style={{ flex: 1 }}>
-            <Body size={12} weight="heavy" color="#2E4A6B">{prettyDay(day).replace(',', '').toUpperCase()} · EPISODE {episodeNumber(firstDay, day)}</Body>
+            <Body size={12} weight="heavy" color={onPastel.blue}>{prettyDay(day).replace(',', '').toUpperCase()} · EPISODE {episodeNumber(firstDay, day)}</Body>
             <Display size={21} style={{ lineHeight: 23, marginTop: 2, marginBottom: 6 }}>{title}</Display>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
               {rows.length ? <Chip>{done} of {rows.length} done</Chip> : <Chip>{dayLogs.length} logs</Chip>}
@@ -171,7 +172,7 @@ export default function History() {
           <Button title={`See ${day === today ? 'today' : WEEKDAY_LONG[parseDay(day).getDay()]}’s plan`} kind="outline" style={s.half} onPress={() => setShowPlans(true)} disabled={!versions.length} />
           <Button title="Reuse for tomorrow" kind="accent" style={s.half} onPress={reuse} disabled={!versions.length} />
         </View>
-        <View style={{ height: 110 }} />
+        <TabSpacer />
       </ScrollView>
 
       <Sheet visible={editHabit !== null} onClose={() => setEditHabit(null)} kicker={`EDIT PAST LOGS · ${prettyDay(day).toUpperCase()}`}

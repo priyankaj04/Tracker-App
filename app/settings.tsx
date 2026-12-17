@@ -9,20 +9,20 @@ import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import Svg, { Path } from 'react-native-svg';
-import { Sheet, useFeedback } from '../src/components/feedback';
+import { Sheet, useFeedback, useEdited } from '../src/components/feedback';
 import { Field, TimeStepper, WeekdayPicker } from '../src/components/inputs';
 import { Body, Button, Card, Display, StickerSlot } from '../src/components/ui';
 import * as api from '../src/data/api';
 import { exportMyData } from '../src/data/export';
 import { MiniSheet } from '../src/components/MiniSheet';
 import { addFromPhone, licenseLabel } from '../src/data/stickers';
-import { OFFLINE_STICKERS, isOfflineError } from '../src/lib/net';
+import { OFFLINE_STICKERS, friendlyError, isOfflineError } from '../src/lib/net';
 import { supabase } from '../src/lib/supabase';
 import { WEEKDAY_SHORT, formatMinutes, toMinutes } from '../src/lib/time';
 import type { FixedBlock, Habit, Profile, Sticker } from '../src/lib/types';
 import { MAX_SEASON } from '../src/logic/rewards';
 import { useApp } from '../src/state/AppData';
-import { colors } from '../src/theme';
+import { colors, onPastel } from '../src/theme';
 import { updateProfileFields } from '../src/data/extras';
 import { setSoundsOn } from '../src/lib/effects';
 import { useAuto } from '../src/state/Auto';
@@ -59,7 +59,7 @@ export default function Settings() {
     if (exporting) return;
     setExporting(true);
     try { const n = await exportMyData(); toast(`Exported ${n} rows`); }
-    catch (e) { toast(e instanceof Error ? e.message : 'Export failed. Check your internet.'); }
+    catch (e) { toast(friendlyError(e, 'Export failed. Check your internet.')); }
     finally { setExporting(false); }
   }
 
@@ -175,6 +175,7 @@ function YouSheet({ visible, profile, onClose }: { visible: boolean; profile: Pr
   const wake = toMinutes(d.wakeTime);
   const sleep = toMinutes(d.sleepTime);
   const bad = sleep <= wake ? 'Sleep has to be after you wake up.' : null;
+  const dirty = useEdited(d, visible);
 
   async function save() {
     if (bad) return toast(bad);
@@ -187,12 +188,12 @@ function YouSheet({ visible, profile, onClose }: { visible: boolean; profile: Pr
       onClose();
       toast('Your times are saved · plan refreshed');
     } catch (e) {
-      toast(e instanceof Error ? e.message : 'Could not save. Check your internet.');
+      toast(friendlyError(e, 'Could not save. Check your internet.'));
     } finally { setBusy(false); }
   }
 
   return (
-    <Sheet visible={visible} onClose={onClose} kicker="YOU" title="Your day edges"
+    <Sheet visible={visible} dirty={dirty} onClose={onClose} kicker="YOU" title="Your day edges"
       footer={<Button title={busy ? 'Saving…' : 'Save'} kind="accent" onPress={save} disabled={busy} />}>
       <Field label="Name in episode titles" value={d.displayName} onChange={(v) => setD({ ...d, displayName: v })} maxLength={24} />
       <TimeStepper label="Wake up (weekdays)" value={d.wakeTime} onChange={(v) => v && setD({ ...d, wakeTime: v })} min={4 * 60} max={12 * 60} />
@@ -206,17 +207,18 @@ function YouSheet({ visible, profile, onClose }: { visible: boolean; profile: Pr
 type BlockDraft = Omit<FixedBlock, 'id'> & { id?: string };
 
 function BlockSheet({ draft, setDraft }: { draft: BlockDraft | null; setDraft: (d: BlockDraft | null) => void }) {
-  const { setBlocks, replanToday } = useApp();
+  const { saveBlock, deleteBlock, replanToday } = useApp();
   const { toast, confirm } = useFeedback();
   const [busy, setBusy] = useState(false);
+  const dirty = useEdited(draft, draft !== null);
   if (!draft) return null;
   const bad = toMinutes(draft.endTime) <= toMinutes(draft.startTime) ? 'End has to be after start.'
     : draft.weekdays.length === 0 ? 'Pick at least one day.' : null;
 
-  async function after(message: string) {
-    setBlocks(await api.fetchBlocks());
+  // The new list of fixed times goes straight into the replan (state only updates on the next render).
+  async function after(message: string, next: FixedBlock[]) {
     setDraft(null);
-    await replanToday();
+    await replanToday(undefined, undefined, next);
     toast(message);
   }
 
@@ -226,20 +228,19 @@ function BlockSheet({ draft, setDraft }: { draft: BlockDraft | null; setDraft: (
     setBusy(true);
     try {
       const label = draft.label.trim() || 'Busy';
-      await api.saveBlock({ ...draft, label });
-      await after(`${label} saved · plan refreshed`);
-    } catch (e) { toast(e instanceof Error ? e.message : 'Could not save. Check your internet.'); } finally { setBusy(false); }
+      await after(`${label} saved · plan refreshed`, await saveBlock({ ...draft, label }));
+    } catch (e) { toast(friendlyError(e, 'Could not save.')); } finally { setBusy(false); }
   }
 
   async function remove() {
     if (!draft?.id) return;
     const ok = await confirm({ title: `Remove ${draft.label}?`, message: 'Habits can be planned in this time again.', confirmLabel: 'Remove', destructive: true });
     if (!ok) return;
-    try { await api.deleteBlock(draft.id); await after(`${draft.label} removed`); } catch (e) { toast(e instanceof Error ? e.message : 'Could not remove.'); }
+    try { await after(`${draft.label} removed`, await deleteBlock(draft.id)); } catch (e) { toast(friendlyError(e, 'Could not remove.')); }
   }
 
   return (
-    <Sheet visible onClose={() => setDraft(null)} kicker="FIXED TIME" title={draft.id ? draft.label : 'Add a fixed time'}
+    <Sheet visible dirty={dirty} onClose={() => setDraft(null)} kicker="FIXED TIME" title={draft.id ? draft.label : 'Add a fixed time'}
       footer={(
         <View style={{ gap: 8 }}>
           <Button title={busy ? 'Saving…' : 'Save'} kind="accent" onPress={save} disabled={busy} />
@@ -265,7 +266,7 @@ function StickersSection() {
   const current = picked ? stickers.find((x) => x.id === picked.id) ?? null : null;
 
   async function run(work: () => Promise<void>) {
-    try { await work(); } catch (e) { toast(isOfflineError(e) ? OFFLINE_STICKERS : e instanceof Error ? e.message : 'Something went wrong.'); }
+    try { await work(); } catch (e) { toast(isOfflineError(e) ? OFFLINE_STICKERS : friendlyError(e, 'Something went wrong.')); }
   }
 
   async function fromPhone() {
@@ -303,7 +304,7 @@ function StickersSection() {
       {current ? (
         <Card bg={colors.lilac}>
           <Body weight="heavy" numberOfLines={1}>{current.title ?? 'Sticker'}</Body>
-          <Body size={12} color="#4A3F63">{current.creator ? `by ${current.creator} · ` : ''}{licenseLabel(current.license)}</Body>
+          <Body size={12} color={onPastel.lilac}>{current.creator ? `by ${current.creator} · ` : ''}{licenseLabel(current.license)}</Body>
           <Body size={13} weight="heavy">Season tag</Body>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
             {[null, ...Array.from({ length: MAX_SEASON }, (_, i) => i + 1)].map((n) => {

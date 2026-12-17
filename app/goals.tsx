@@ -7,7 +7,7 @@ import { GrowBar } from '../src/components/motion';
 import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import Svg, { Circle, Path } from 'react-native-svg';
-import { Sheet, useFeedback } from '../src/components/feedback';
+import { Sheet, useFeedback, useEdited } from '../src/components/feedback';
 import { DayStepper, Field, Segmented } from '../src/components/inputs';
 import { BackHeader, CheckIcon, Panel, Screen } from '../src/components/screen';
 import { Body, Button } from '../src/components/ui';
@@ -16,7 +16,7 @@ import type { Goal, GoalItem, GoalKind, Habit, LogEntry } from '../src/lib/types
 import { earlyLate, predictDay, weightTrend } from '../src/logic/insights';
 import { useApp } from '../src/state/AppData';
 import { useExtras } from '../src/state/Extras';
-import { colors } from '../src/theme';
+import { colors, onPastel } from '../src/theme';
 
 const MONTH_LONG = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const nice = (d: string) => `${parseDay(d).getDate()} ${MONTH_LONG[parseDay(d).getMonth()]}`;
@@ -55,7 +55,7 @@ export default function Goals() {
   return (
     <Screen>
       <BackHeader kicker="GOALS · WITH PREDICTIONS" title="Where this is going" />
-      {missing ? <Body size={13} weight="heavy" color="#6B3A1F">Run supabase/migrations/3_more.sql in Supabase to save goals.</Body> : null}
+      {missing ? <Body size={13} weight="heavy" color={onPastel.peach}>Run supabase/migrations/3_more.sql in Supabase to save goals.</Body> : null}
       {goals.length === 0 ? (
         <Body size={14} weight="bold" color={colors.mute}>No goals yet. A weight target, a number of songs or a list of topics all work.</Body>
       ) : null}
@@ -70,7 +70,7 @@ export default function Goals() {
               <Panel bg={colors.mint} title={g.title} right={`${g.progress} of ${target}`}>
                 <GrowBar value={g.progress / target} color="#2F8A5F" track="#fff" height={12} />
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                  <Body size={13} weight="heavy" color="#24533F" style={{ flex: 1 }}>{countLine(g)}</Body>
+                  <Body size={13} weight="heavy" color={onPastel.mint} style={{ flex: 1 }}>{countLine(g)}</Body>
                   <Pressable onPress={() => bump(g, -1)} accessibilityRole="button" accessibilityLabel="One less" style={s.mini}><Body size={18} weight="heavy">−</Body></Pressable>
                   <Pressable onPress={() => bump(g, 1)} accessibilityRole="button" accessibilityLabel="One more" style={[s.mini, { backgroundColor: colors.ink }]}><Body size={18} weight="heavy" color="#fff">+</Body></Pressable>
                 </View>
@@ -149,7 +149,7 @@ function WeightGoal({ goal, logs, onPress }: { goal: Goal; logs: LogEntry[]; onP
             {arrive ? <Circle cx={x(arrive)} cy={y(target)} r={5} fill="#fff" stroke={colors.ink} strokeWidth={2} /> : null}
           </Svg>
         ) : null}
-        <Body size={13} weight="heavy" color="#6B3A1F">{line}</Body>
+        <Body size={13} weight="heavy" color={onPastel.peach}>{line}</Body>
       </Panel>
     </Pressable>
   );
@@ -179,8 +179,9 @@ function GoalInner({ goal, kgHabits, onClose, onSave, onDelete }: {
     });
   }
 
+  const dirty = useEdited([kind, title, target, due, habitId, items]);
   return (
-    <Sheet visible tall onClose={onClose} kicker={goal ? 'EDIT GOAL' : 'NEW GOAL'} title={goal ? goal.title : 'Where is this going?'}
+    <Sheet visible tall dirty={dirty} onClose={onClose} kicker={goal ? 'EDIT GOAL' : 'NEW GOAL'} title={goal ? goal.title : 'Where is this going?'}
       footer={<Button title={goal ? 'Save goal' : 'Add goal'} kind="accent" disabled={!valid} onPress={save} />}>
       {!goal ? (
         <Segmented label="What kind" value={kind} onPick={setKind}

@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { addDays, dayKey, formatDuration, formatMinutes, toMinutes } from '../src/lib/time';
 import type { FixedBlock, Habit, LogEntry, PlanItem, Profile, Sticker } from '../src/lib/types';
 import { applyEnergy, effectiveItems, MINI_MINUTES } from '../src/logic/energy';
-import { isOfflineError } from '../src/lib/net';
+import { friendlyError, isOfflineError } from '../src/lib/net';
+import { tabBarLayout } from '../src/logic/layout';
 import { quizProblems, quizToSetup, type QuizAnswers } from '../src/logic/setup';
 import { isBlockedQuery, stickerForDay, stickerSearchUrl } from '../src/logic/stickers';
 import { episodeTitle } from '../src/logic/episode';
@@ -12,7 +13,7 @@ import { cupsForLog, seasonInfo } from '../src/logic/rewards';
 import { bestStreak, currentStreak } from '../src/logic/streaks';
 import { budgetRows, formatRupees, leftToSpend, monthKey, monthTotals, nextRenewal, paceCheck, rachelMoneyLine, renewalsDue, savingsCups, shortLabel, monthlyCost } from '../src/logic/money';
 import type { DayPlan, Subscription, Transaction } from '../src/lib/types';
-import { weekStrip, weightJourney } from '../src/logic/home';
+import { homeNotices, weekStrip, weightJourney } from '../src/logic/home';
 import { historyRows, shortTime } from '../src/logic/history';
 import { BREAK_PASS_COST, badges, breakPassDay, cupBalance, cupsThisWeek, modeDays, savedDays } from '../src/logic/cafe';
 import { recapNumbers, recapWeek, showRecapCard } from '../src/logic/recap';
@@ -666,6 +667,44 @@ test('a log celebrates a streak milestone, a badge, a finished day, or just ding
   const a = log('a', WED); const b = log('b', WED);
   assert.equal(logCelebration([log('z', addDays(WED, -9)), a, b], b, ['a', 'b'], new Set(), WED).kind, 'cheer');
   assert.equal(logCelebration([log('z', addDays(WED, -9)), a], a, ['a', 'b'], new Set(), WED).kind, 'done');
+});
+
+console.log('polish: errors and layout');
+test('errors become plain words: offline, missing migration, expired sign-in, fallback', () => {
+  assert.equal(friendlyError({ message: 'TypeError: Network request failed' }, 'Could not save.'), 'You’re offline. Try again when you have internet.');
+  assert.equal(friendlyError({ code: 'PGRST205', message: "Could not find the table 'public.goals' in the schema cache" }, 'x'),
+    'The database needs an update: run the latest file in supabase/migrations.');
+  assert.equal(friendlyError({ code: '42P01', message: 'relation "goals" does not exist' }, 'x'), 'The database needs an update: run the latest file in supabase/migrations.');
+  assert.equal(friendlyError({ message: 'JWT expired' }, 'x'), 'Your sign-in expired. Sign out and in again.');
+  assert.equal(friendlyError({ code: '23514', message: 'new row violates check constraint' }, 'x'), 'One of the values is out of range. Check the form and try again.');
+  assert.equal(friendlyError({ code: '42501', message: 'new row violates row-level security policy' }, 'x'), 'Not allowed. Sign out and in again.');
+  assert.equal(friendlyError(new Error('duplicate key value violates unique constraint'), 'Could not save.'), 'Could not save.');
+  assert.equal(friendlyError(null, 'Could not save.'), 'Could not save.');
+  assert.equal(friendlyError('boom', 'Could not save.'), 'Could not save.');
+});
+test('the floating tab bar sits above the phone’s own bar, and content clears it', () => {
+  const none = tabBarLayout(0);
+  assert.equal(none.barBottom, 14);
+  assert.equal(none.barTop, 14 + 66);
+  assert.equal(none.contentBottom, none.barTop + 24);  // scroll content ends 24 px above the bar
+  assert.equal(none.floatBottom, none.barTop + 10);    // a floating panel (Plan's mover) sits just above it
+  const buttons = tabBarLayout(48);                    // 3-button navigation
+  assert.equal(buttons.barBottom, 62);
+  assert.equal(buttons.floatBottom, 48 + 14 + 66 + 10);
+  assert.ok(buttons.contentBottom > buttons.floatBottom - 10);
+  // A running timer adds its bar above the tab bar: floating panels and content move up by its height.
+  const timing = tabBarLayout(0, true);
+  assert.equal(timing.timerBottom, none.barTop + 8);
+  assert.equal(timing.floatBottom, none.floatBottom + 56);
+  assert.equal(timing.contentBottom, none.contentBottom + 56);
+});
+test('Home shows the most urgent notice first: check-in, inbox, recap, then mode', () => {
+  const all = homeNotices({ checkin: true, toConfirm: 2, recap: true, mode: 'exam' });
+  assert.deepEqual(all.map((n) => n.kind), ['checkin', 'inbox', 'recap', 'mode']);
+  assert.equal(all[1].title, '2 to confirm in your inbox');
+  assert.equal(homeNotices({ checkin: false, toConfirm: 1, recap: false, mode: null })[0].title, '1 to confirm in your inbox');
+  assert.deepEqual(homeNotices({ checkin: false, toConfirm: 0, recap: false, mode: null }), []);
+  assert.equal(homeNotices({ checkin: false, toConfirm: 0, recap: false, mode: 'sick' })[0].title, 'Sick day: rest, nothing is planned');
 });
 
 console.log(`\n${passed} checks passed`);

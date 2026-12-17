@@ -16,6 +16,28 @@ export const colors = {
   butter: '#FFEBA8',
   blue: '#CFE3FA',
   blush: '#F8D0DC',
+  border: '#E6DCCD',  // input, stepper and chip outlines (a shade darker than `line`)
+  danger: '#F2A08A',  // the confirm button in a "Remove?" dialog
+};
+
+// Text that sits ON a pastel: a dark shade of that same pastel, so small text stays readable.
+export const onPastel = {
+  lilac: '#4A3F63',
+  peach: '#6B3A1F',
+  mint: '#24533F',
+  butter: '#5E5020',
+  blue: '#2E4A6B',
+  blush: '#7A2E48',
+};
+
+// Stronger versions of each pastel, for bars and charts (Stats) where the pastel is too faint.
+export const strong = {
+  lilac: '#B9A5EC',
+  peach: '#F4A57E',
+  mint: '#6CC9A0',
+  butter: '#F2CD4A',
+  blue: '#7FAEE6',
+  blush: '#EE9AB4',
 };
 
 export const fonts = {

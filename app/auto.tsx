@@ -13,12 +13,12 @@ import type { HealthKind } from '../src/logic/auto';
 import type { AutoSource } from '../src/logic/auto';
 import { useApp } from '../src/state/AppData';
 import { useAuto } from '../src/state/Auto';
-import { coaches, colors } from '../src/theme';
+import { coaches, colors, onPastel } from '../src/theme';
 
 const SOURCES: { id: AutoSource; name: string; what: string; bg: string; ink: string }[] = [
-  { id: 'health', name: 'Health Connect', what: 'Workouts, steps, sleep and weight from your phone and watch apps.', bg: colors.mint, ink: '#24533F' },
-  { id: 'sms', name: 'Bank SMS', what: 'Payment messages from your bank become expenses. Other messages are skipped.', bg: colors.peach, ink: '#6B3A1F' },
-  { id: 'gmail', name: 'Gmail receipts', what: 'Receipt and bill emails become expenses. Only the subject and preview are read.', bg: colors.blush, ink: '#7A2E48' },
+  { id: 'health', name: 'Health Connect', what: 'Workouts, steps, sleep and weight from your phone and watch apps.', bg: colors.mint, ink: onPastel.mint },
+  { id: 'sms', name: 'Bank SMS', what: 'Payment messages from your bank become expenses. Other messages are skipped.', bg: colors.peach, ink: onPastel.peach },
+  { id: 'gmail', name: 'Gmail receipts', what: 'Receipt and bill emails become expenses. Only the subject and preview are read.', bg: colors.blush, ink: onPastel.blush },
 ];
 const KINDS: { kind: HealthKind; label: string }[] = [
   { kind: 'exercise', label: 'Workouts' }, { kind: 'steps', label: 'Steps' }, { kind: 'sleep', label: 'Sleep' }, { kind: 'weight', label: 'Weight' },
@@ -69,7 +69,7 @@ export default function AutoScreen() {
 
       {expoGo ? (
         <View style={[s.note, { backgroundColor: colors.butter }]}>
-          <Body size={13} weight="heavy" color="#5E5020">You’re in Expo Go. These three need the installed app (the APK from EAS). Everything else works here.</Body>
+          <Body size={13} weight="heavy" color={onPastel.butter}>You’re in Expo Go. These three need the installed app (the APK from EAS). Everything else works here.</Body>
         </View>
       ) : null}
 

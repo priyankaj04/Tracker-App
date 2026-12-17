@@ -2,7 +2,7 @@
 // The route is /log/<habitId>?mode=timer; [habitId] in the file name makes it a parameter.
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Circle, Path } from 'react-native-svg';
 import { useFeedback } from '../../src/components/feedback';
@@ -107,6 +107,8 @@ export default function LogScreen() {
         <View style={s.pill}><Body size={13} weight="heavy">{streak}-day streak</Body></View>
       </View>
 
+      {/* Keeps the note box and the Log button above the keyboard. */}
+      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }}>
       <ScrollView style={s.sheet} contentContainerStyle={{ padding: 20, gap: 16 }} keyboardShouldPersistTaps="handled">
         <View style={{ flexDirection: 'row', gap: 10 }}>
           <CoachBadge coach={habit.coach} size={40} />
@@ -176,6 +178,7 @@ export default function LogScreen() {
         ) : null}
         <Body size={12} color={colors.mute} style={{ textAlign: 'center' }}>First log of the day +2 cups · streak +1 · timer +1</Body>
       </ScrollView>
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }

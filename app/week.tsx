@@ -17,12 +17,12 @@ import { buildDayPlan } from '../src/logic/planner';
 import { seasonStart } from '../src/logic/stats';
 import { useApp } from '../src/state/AppData';
 import { useExtras } from '../src/state/Extras';
-import { coaches, colors } from '../src/theme';
+import { coaches, colors, onPastel } from '../src/theme';
 
 const minuteOf = (iso: string) => { const d = new Date(iso); return d.getHours() * 60 + d.getMinutes(); };
 
 export default function Week() {
-  const { habits, habitsById, profile, blocks, logs, todayItems, todayPlan, setHabits, replanToday } = useApp();
+  const { habits, habitsById, profile, blocks, logs, todayItems, todayPlan, saveHabits, replanToday } = useApp();
   const { events, modes } = useExtras();
   const { toast, confirm } = useFeedback();
   const today = dayKey();
@@ -59,13 +59,7 @@ export default function Week() {
     let next: Habit[] = habits;
     for (const c of list) next = next.map((h) => (h.id === c.habitId ? applyChange(h, c) : h));
     const changed = next.filter((h, i) => h !== habits[i]);
-    try {
-      for (const h of changed) await api.saveHabit(h);
-    } catch {
-      toast('Couldn’t save. Check your internet and try again.');
-      return;
-    }
-    setHabits(next);
+    await saveHabits(changed); // shown at once; the outbox sends them when online
     setReview(false);
     if (todayPlan?.source === 'user') {
       const ok = await confirm({ title: 'Refresh today’s plan too?', message: 'You moved things today by hand. Your moves stay in History either way.', confirmLabel: 'Refresh today', cancelLabel: 'Keep today' });
@@ -171,7 +165,7 @@ function ReviewInner({ changes, habitsById, onClose, onApprove }: {
             <View style={[s.box, picked[i] && { backgroundColor: colors.ink }]}>{picked[i] ? <CheckIcon size={14} /> : null}</View>
             <View style={{ flex: 1 }}>
               <Body size={14} weight="heavy">{c.text}</Body>
-              <Body size={12} weight="heavy" color="#4A3F63">Was {before}</Body>
+              <Body size={12} weight="heavy" color={onPastel.lilac}>Was {before}</Body>
             </View>
           </Pressable>
         );

@@ -16,13 +16,14 @@ import { bestSlot, hoursByHabit, monthCells, mostSkipped, periods, showedUp, typ
 import { tapHaptic } from '../../src/lib/effects';
 import { useApp } from '../../src/state/AppData';
 import { useStickerOfDay } from '../../src/state/useStickerOfDay';
-import { colors } from '../../src/theme';
+import { colors, onPastel, strong } from '../../src/theme';
+import { TabSpacer } from '../../src/components/screen';
 
 const MONTH_NAME = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const SHADES = ['#F3EEE6', '#E6DDF8', '#B9A5EC', '#6E52C4'];
 const EMPTY_CELL = '#FBF7F0';
 // Stronger versions of each coach's pastel, for bars (mockup 6).
-const STRONG: Record<CoachId, string> = { chandler: '#7FAEE6', joey: '#F2CD4A', ross: '#EE9AB4', phoebe: '#6CC9A0', rachel: '#F4A57E', monica: '#B9A5EC' };
+const STRONG: Record<CoachId, string> = { chandler: strong.blue, joey: strong.butter, ross: strong.blush, phoebe: strong.mint, rachel: strong.peach, monica: strong.lilac };
 const RANGES: { id: Range; label: string }[] = [{ id: 'week', label: 'Week' }, { id: 'month', label: 'Month' }, { id: 'season', label: 'Season' }];
 
 export default function Stats() {
@@ -81,9 +82,9 @@ export default function Stats() {
 
         <View style={s.hero}>
           <View style={{ flex: 1 }}>
-            <Body size={12} weight="heavy" color="#2E4A6B">SHOWED UP ON</Body>
+            <Body size={12} weight="heavy" color={onPastel.blue}>SHOWED UP ON</Body>
             <Display size={44} style={{ lineHeight: 46 }}>{pct === null ? '—' : `${pct}%`}</Display>
-            <Body size={13} weight="heavy" color="#2E4A6B" style={{ lineHeight: 18 }}>{compare}</Body>
+            <Body size={13} weight="heavy" color={onPastel.blue} style={{ lineHeight: 18 }}>{compare}</Body>
           </View>
           <StickerSlot label="Celebration sticker" size={96} tint={colors.bg} tilt={-5} uri={uri} cacheKey={sticker?.id} />
         </View>
@@ -129,14 +130,14 @@ export default function Stats() {
 
         <View style={{ flexDirection: 'row', gap: 10 }}>
           <View style={[s.tile, { backgroundColor: colors.mint }]}>
-            <Body size={12} weight="heavy" color="#24533F">Your best slot</Body>
+            <Body size={12} weight="heavy" color={onPastel.mint}>Your best slot</Body>
             <Display size={20} style={{ lineHeight: 23 }}>{slot?.label ?? 'Not yet'}</Display>
-            <Body size={12} weight="heavy" color="#24533F">{slot ? `${slot.percent}% done on time` : 'Needs a few more planned days'}</Body>
+            <Body size={12} weight="heavy" color={onPastel.mint}>{slot ? `${slot.percent}% done on time` : 'Needs a few more planned days'}</Body>
           </View>
           <View style={[s.tile, { backgroundColor: colors.peach }]}>
-            <Body size={12} weight="heavy" color="#6B3A1F">Most skipped</Body>
+            <Body size={12} weight="heavy" color={onPastel.peach}>Most skipped</Body>
             <Display size={20} style={{ lineHeight: 23 }} >{skipped ? habitsById[skipped.habitId]?.name ?? '—' : 'Nothing!'}</Display>
-            <Body size={12} weight="heavy" color="#6B3A1F">{skipped ? `usually on ${skipped.weekday}` : 'You showed up for all of it'}</Body>
+            <Body size={12} weight="heavy" color={onPastel.peach}>{skipped ? `usually on ${skipped.weekday}` : 'You showed up for all of it'}</Body>
           </View>
         </View>
         <View style={{ flexDirection: 'row', gap: 10 }}>
@@ -144,11 +145,11 @@ export default function Stats() {
             <Pressable key={t} onPress={() => router.push(href)} accessibilityRole="button" accessibilityLabel={`${t}: ${sub}`}
               style={{ flex: 1, minHeight: 72, borderRadius: 18, backgroundColor: bg, padding: 12, justifyContent: 'space-between' }}>
               <Display size={17}>{t}</Display>
-              <Body size={11} weight="heavy" color="#4A3F63">{sub}</Body>
+              <Body size={11} weight="heavy" color={onPastel.lilac}>{sub}</Body>
             </Pressable>
           ))}
         </View>
-        <View style={{ height: 110 }} />
+        <TabSpacer />
       </ScrollView>
     </SafeAreaView>
   );

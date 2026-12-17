@@ -18,7 +18,7 @@ import { seasonInfo, totalCups } from '../src/logic/rewards';
 import { seasonStart } from '../src/logic/stats';
 import { useApp } from '../src/state/AppData';
 import { useStickerOfDay } from '../src/state/useStickerOfDay';
-import { colors } from '../src/theme';
+import { colors, onPastel } from '../src/theme';
 
 const MONTHS = (a: string, b: string) => {
   const x = MONTH_SHORT[parseDay(a).getMonth()].toUpperCase(); const y = MONTH_SHORT[parseDay(b).getMonth()].toUpperCase();
@@ -111,7 +111,7 @@ export default function Recap() {
           {tiles.map((t) => (
             <View key={t.label} style={[s.tile, { backgroundColor: t.bg }]}>
               <Display size={28} style={{ color: dark ? '#fff' : colors.ink, lineHeight: 30 }}>{t.value}</Display>
-              <Body size={12} weight="heavy" color="#4A3F63">{t.label}</Body>
+              <Body size={12} weight="heavy" color={onPastel.lilac}>{t.label}</Body>
             </View>
           ))}
         </View>

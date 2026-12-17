@@ -6,7 +6,7 @@ import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { G, Path, Rect } from 'react-native-svg';
-import { Sheet, useFeedback } from '../src/components/feedback';
+import { Sheet, useFeedback, useEdited } from '../src/components/feedback';
 import { Field } from '../src/components/inputs';
 import { BackIcon } from '../src/components/screen';
 import { Body, Button, Display, PressableScale } from '../src/components/ui';
@@ -15,13 +15,13 @@ import type { Reward } from '../src/lib/types';
 import { BREAK_PASS_COST, badges, cupsThisWeek } from '../src/logic/cafe';
 import { useApp } from '../src/state/AppData';
 import { useExtras } from '../src/state/Extras';
-import { colors, fonts } from '../src/theme';
+import { colors, fonts, onPastel } from '../src/theme';
 import { CountUp, PopIn } from '../src/components/motion';
 
 // Treat cards take turns through these pastels (kicker colour on each).
 const TREAT_TONES = [
-  { bg: colors.mint, kicker: '#24533F' }, { bg: colors.blue, kicker: '#2E4A6B' },
-  { bg: colors.butter, kicker: '#5E5020' }, { bg: colors.blush, kicker: '#7A2E48' },
+  { bg: colors.mint, kicker: onPastel.mint }, { bg: colors.blue, kicker: onPastel.blue },
+  { bg: colors.butter, kicker: onPastel.butter }, { bg: colors.blush, kicker: onPastel.blush },
 ];
 const BADGE_TONES = [
   { bg: colors.mint, ring: '#3FA67A' }, { bg: colors.butter, ring: '#C9A227' },
@@ -72,13 +72,13 @@ export default function Cafe() {
             <Pressable onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))} accessibilityRole="button" accessibilityLabel="Back" style={s.back}>
               <BackIcon />
             </Pressable>
-            <Body size={12} weight="heavy" color="#6B3A1F">THE CAFÉ · REWARDS</Body>
+            <Body size={12} weight="heavy" color={onPastel.peach}>THE CAFÉ · REWARDS</Body>
           </View>
           <Display size={30} style={{ lineHeight: 32 }}>Spend your cups</Display>
           <View style={{ flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', gap: 8 }}>
             <View>
               <CountUp value={balance} style={{ fontFamily: fonts.display, fontSize: 46, lineHeight: 50, color: colors.ink }} />
-              <Body size={13} weight="heavy" color="#6B3A1F">cups · +{week} this week</Body>
+              <Body size={13} weight="heavy" color={onPastel.peach}>cups · +{week} this week</Body>
             </View>
             <Couch />
           </View>
@@ -86,7 +86,7 @@ export default function Cafe() {
 
         <View style={{ paddingTop: 16, paddingHorizontal: 20, gap: 12 }}>
           {missing ? (
-            <View style={s.warn}><Body size={13} weight="heavy" color="#6B3A1F">Run supabase/migrations/3_more.sql in Supabase to save café purchases.</Body></View>
+            <View style={s.warn}><Body size={13} weight="heavy" color={onPastel.peach}>Run supabase/migrations/3_more.sql in Supabase to save café purchases.</Body></View>
           ) : null}
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
             <Display size={21}>On the menu</Display>
@@ -96,7 +96,7 @@ export default function Cafe() {
           </View>
 
           <View style={s.grid}>
-            <MenuCard kicker="STREAK SAVER" kickerColor="#4A3F63" bg={colors.lilac} name="Break day pass" cost={BREAK_PASS_COST} balance={balance}
+            <MenuCard kicker="STREAK SAVER" kickerColor={onPastel.lilac} bg={colors.lilac} name="Break day pass" cost={BREAK_PASS_COST} balance={balance}
               note={passDay ? `Saves ${niceDay(passDay)}` : 'No missed day to save'} onPress={onPass} />
             {rewards.map((r, i) => {
               const tone = TREAT_TONES[i % TREAT_TONES.length];
@@ -164,8 +164,9 @@ function AddTreatInner({ onClose, onAdd }: { onClose: () => void; onAdd: (name: 
   const [cost, setCost] = useState('300');
   const n = Math.round(Number(cost));
   const valid = name.trim().length > 0 && n >= 1 && n <= 100000;
+  const dirty = useEdited([name, cost]);
   return (
-    <Sheet visible onClose={onClose} kicker="ON THE MENU" title="Add your own treat"
+    <Sheet visible dirty={dirty} onClose={onClose} kicker="ON THE MENU" title="Add your own treat"
       footer={<Button title="Add to the menu" kind="accent" disabled={!valid} onPress={() => onAdd(name.trim(), n)} />}>
       <Field label="What’s the treat?" value={name} onChange={setName} placeholder="New guitar strings" maxLength={40} />
       <Field label="Price in cups" value={cost} onChange={(v) => setCost(v.replace(/[^0-9]/g, ''))} numeric maxLength={6} />
@@ -186,8 +187,8 @@ function Couch() {
       <Rect x={124} y={30} width={30} height={40} rx={12} fill="#E8774A" stroke="#B9532A" strokeWidth={2} />
       <Rect x={30} y={44} width={100} height={24} rx={8} fill="#F28C5E" stroke="#B9532A" strokeWidth={2} />
       <Path d="M80 46v20" stroke="#B9532A" strokeWidth={2} />
-      <Rect x={14} y={70} width={6} height={12} rx={2} fill="#6B3A1F" />
-      <Rect x={140} y={70} width={6} height={12} rx={2} fill="#6B3A1F" />
+      <Rect x={14} y={70} width={6} height={12} rx={2} fill={onPastel.peach} />
+      <Rect x={140} y={70} width={6} height={12} rx={2} fill={onPastel.peach} />
       <G transform="translate(96 16)">
         <Path d="M0 4h14v6a6 6 0 0 1-6 6H6a6 6 0 0 1-6-6z" fill="#FFFBF5" stroke="#2B2340" strokeWidth={1.6} />
         <Path d="M14 6h2a2.5 2.5 0 0 1 0 5h-2" fill="none" stroke="#2B2340" strokeWidth={1.6} />
@@ -203,7 +204,7 @@ const s = StyleSheet.create({
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   menu: { width: '48.5%', minHeight: 128, borderRadius: 20, padding: 12, gap: 6 },
   price: { height: 40, borderRadius: 12, backgroundColor: colors.ink, alignItems: 'center', justifyContent: 'center' },
-  track: { height: 6, borderRadius: 3, backgroundColor: '#E6DCCD', overflow: 'hidden' },
+  track: { height: 6, borderRadius: 3, backgroundColor: colors.border, overflow: 'hidden' },
   fill: { height: 6, borderRadius: 3, backgroundColor: colors.accent },
   badges: { flexDirection: 'row', flexWrap: 'wrap', rowGap: 14, justifyContent: 'space-around' },
   badge: { width: 110, alignItems: 'center', gap: 6, paddingHorizontal: 4 },
