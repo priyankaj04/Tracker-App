@@ -1,0 +1,220 @@
+// Automatic logging: reading the phone. The rules (what counts as a payment,
+// which habit a workout goes to) are pure functions in src/logic/auto.ts.
+//
+//   Health Connect  workouts, steps, sleep, weight      (react-native-health-connect)
+//   Bank SMS        payment messages                    (our own small module: modules/sms-inbox)
+//   Gmail           receipt emails (subject + preview)  (Google sign-in, read-only Gmail scope)
+//
+// All three need the installed app (EAS build); in Expo Go they report "needs the installed app".
+// Nothing from your messages leaves the phone except the expense it becomes
+// (amount, merchant, category) and the message's id, so it's never added twice.
+import { isRunningInExpoGo } from 'expo';
+import { PermissionsAndroid, Platform } from 'react-native';
+import { SmsInbox } from '../../modules/sms-inbox';
+import { supabase } from '../lib/supabase';
+import { addDays, dayKey } from '../lib/time';
+import { type AutoSource, type FoundMoney, type HealthItem, looksLikeBankSender, parseBankSms, parseReceipt } from '../logic/auto';
+
+export class NeedsInstalledApp extends Error {
+  constructor() { super('This needs the installed app (the APK), not Expo Go.'); }
+}
+
+const localDay = (iso: string | number) => dayKey(new Date(iso));
+
+// ------------------------------------------------------------------ Health Connect
+
+// Loaded only outside Expo Go: in Expo Go the native part is missing and importing it would crash.
+type HC = typeof import('react-native-health-connect');
+function healthLib(): HC | null {
+  if (isRunningInExpoGo() || Platform.OS !== 'android') return null;
+  try { return require('react-native-health-connect') as HC; } catch { return null; }
+}
+const HEALTH_TYPES = ['ExerciseSession', 'Steps', 'SleepSession', 'Weight'] as const;
+
+export const healthAvailable = () => healthLib() !== null;
+
+/** Ask for read access to workouts, steps, sleep and weight. Returns how many were allowed. */
+export async function connectHealth(): Promise<number> {
+  const H = healthLib();
+  if (!H) throw new NeedsInstalledApp();
+  const status = await H.getSdkStatus();
+  if (status !== H.SdkAvailabilityStatus.SDK_AVAILABLE) throw new Error('Install or update Health Connect from the Play Store first.');
+  await H.initialize();
+  const granted = await H.requestPermission(HEALTH_TYPES.map((recordType) => ({ accessType: 'read' as const, recordType })));
+  return granted.length;
+}
+
+export function openHealthSettings() { healthLib()?.openHealthConnectSettings(); }
+
+/** Health data from the last `days` days. Kinds you didn't allow are skipped quietly. */
+export async function readHealth(days = 7): Promise<HealthItem[]> {
+  const H = healthLib();
+  if (!H) return [];
+  await H.initialize();
+  const now = new Date();
+  const start = new Date(now.getTime() - days * 86400000);
+  const between = (a: Date, b: Date) => ({ operator: 'between' as const, startTime: a.toISOString(), endTime: b.toISOString() });
+  const out: HealthItem[] = [];
+
+  const safe = async <T,>(work: () => Promise<T>): Promise<T | null> => { try { return await work(); } catch { return null; } };
+
+  const ex = await safe(() => H.readRecords('ExerciseSession', { timeRangeFilter: between(start, now) }));
+  for (const r of ex?.records ?? []) {
+    const minutes = (new Date(r.endTime).getTime() - new Date(r.startTime).getTime()) / 60000;
+    out.push({ extId: `ex:${r.metadata?.id ?? r.startTime}`, kind: 'exercise', day: localDay(r.endTime), at: r.endTime, minutes, title: r.title });
+  }
+  const sleep = await safe(() => H.readRecords('SleepSession', { timeRangeFilter: between(start, now) }));
+  for (const r of sleep?.records ?? []) {
+    const minutes = (new Date(r.endTime).getTime() - new Date(r.startTime).getTime()) / 60000;
+    out.push({ extId: `sl:${r.metadata?.id ?? r.startTime}`, kind: 'sleep', day: localDay(r.endTime), at: r.endTime, minutes });
+  }
+  const weight = await safe(() => H.readRecords('Weight', { timeRangeFilter: between(start, now) }));
+  for (const r of weight?.records ?? []) {
+    out.push({ extId: `w:${r.metadata?.id ?? r.time}`, kind: 'weight', day: localDay(r.time), at: r.time, kg: r.weight.inKilograms });
+  }
+  // Steps: one total per finished day (Health Connect adds up every app's steps without double counting).
+  for (let i = 1; i <= days; i++) {
+    const day = addDays(dayKey(now), -i);
+    const from = new Date(`${day}T00:00:00`);
+    const to = new Date(`${addDays(day, 1)}T00:00:00`);
+    const agg = await safe(() => H.aggregateRecord({ recordType: 'Steps', timeRangeFilter: between(from, to) }));
+    const steps = (agg as { COUNT_TOTAL?: number } | null)?.COUNT_TOTAL ?? 0;
+    if (steps > 0) out.push({ extId: `steps:${day}`, kind: 'steps', day, at: to.toISOString(), steps });
+  }
+  return out;
+}
+
+// ------------------------------------------------------------------ bank SMS
+
+export const smsAvailable = () => SmsInbox !== null;
+
+export async function connectSms(): Promise<boolean> {
+  if (!SmsInbox) throw new NeedsInstalledApp();
+  const result = await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.READ_SMS, {
+    title: 'Read bank messages?',
+    message: 'Show Up reads payment messages from your bank to add expenses for you. Other messages are skipped and nothing is sent anywhere.',
+    buttonPositive: 'Allow',
+    buttonNegative: 'Not now',
+  });
+  return result === PermissionsAndroid.RESULTS.GRANTED;
+}
+
+export interface FoundPayment { source: 'sms' | 'gmail'; extId: string; day: string; found: FoundMoney }
+
+/** Payments from bank SMS in the last `days` days. */
+export async function readSms(days = 7): Promise<FoundPayment[]> {
+  if (!SmsInbox) return [];
+  const granted = await PermissionsAndroid.check(PermissionsAndroid.PERMISSIONS.READ_SMS);
+  if (!granted) return [];
+  const list = await SmsInbox.read(Date.now() - days * 86400000, 400);
+  const out: FoundPayment[] = [];
+  for (const m of list) {
+    if (!looksLikeBankSender(m.address)) continue; // only messages from banks and payment apps
+    const found = parseBankSms(m.body);
+    if (found) out.push({ source: 'sms', extId: `sms:${m.id}`, day: localDay(m.date), found });
+  }
+  return out;
+}
+
+// ------------------------------------------------------------------ Gmail
+
+const GMAIL_SCOPE = 'https://www.googleapis.com/auth/gmail.readonly';
+type GS = typeof import('@react-native-google-signin/google-signin');
+function googleLib(): GS | null {
+  if (isRunningInExpoGo() || Platform.OS !== 'android') return null;
+  try {
+    const lib = require('@react-native-google-signin/google-signin') as GS;
+    lib.GoogleSignin.configure({
+      scopes: [GMAIL_SCOPE],
+      // Optional: the "Web application" client id from Google Cloud (not a secret). See docs/AUTO-LOGGING.md.
+      webClientId: process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID || undefined,
+    });
+    return lib;
+  } catch { return null; }
+}
+
+export const gmailAvailable = () => googleLib() !== null;
+
+/** Sign in with Google and allow reading Gmail. Returns the email address, or null if cancelled. */
+export async function connectGmail(): Promise<string | null> {
+  const G = googleLib();
+  if (!G) throw new NeedsInstalledApp();
+  await G.GoogleSignin.hasPlayServices();
+  const res = await G.GoogleSignin.signIn();
+  if (res.type !== 'success') return null;
+  return res.data.user.email;
+}
+
+export async function disconnectGmail() {
+  const G = googleLib();
+  if (!G) return;
+  try { await G.GoogleSignin.revokeAccess(); } catch { /* already gone */ }
+  try { await G.GoogleSignin.signOut(); } catch { /* already gone */ }
+}
+
+const RECEIPT_QUERY = '(receipt OR invoice OR "order confirmation" OR "payment successful" OR "payment received" OR renewal OR "thank you for your order" OR "your order")';
+
+/**
+ * Receipts from the last `days` days. Only each email's sender, subject and Gmail's
+ * short preview are read (format=metadata): never the full email.
+ */
+export async function readGmail(days = 14): Promise<FoundPayment[]> {
+  const G = googleLib();
+  if (!G) return [];
+  const silent = await G.GoogleSignin.signInSilently();
+  if (silent.type !== 'success') return [];
+  const { accessToken } = await G.GoogleSignin.getTokens();
+  const auth = { Authorization: `Bearer ${accessToken}` };
+  const after = addDays(dayKey(), -days).replace(/-/g, '/');
+  const q = encodeURIComponent(`after:${after} ${RECEIPT_QUERY}`);
+  const list = await fetch(`https://gmail.googleapis.com/gmail/v1/users/me/messages?q=${q}&maxResults=40`, { headers: auth });
+  if (!list.ok) throw new Error(`Gmail said ${list.status}`);
+  const ids = ((await list.json()).messages ?? []) as { id: string }[];
+  const out: FoundPayment[] = [];
+  for (const { id } of ids) {
+    const r = await fetch(`https://gmail.googleapis.com/gmail/v1/users/me/messages/${id}?format=metadata&metadataHeaders=From&metadataHeaders=Subject`, { headers: auth });
+    if (!r.ok) continue;
+    const m = await r.json() as { snippet?: string; internalDate?: string; payload?: { headers?: { name: string; value: string }[] } };
+    const h = (name: string) => m.payload?.headers?.find((x) => x.name.toLowerCase() === name)?.value ?? '';
+    const found = parseReceipt(h('from'), h('subject'), m.snippet ?? '');
+    if (found) out.push({ source: 'gmail', extId: `gm:${id}`, day: localDay(Number(m.internalDate ?? Date.now())), found });
+  }
+  return out;
+}
+
+// ------------------------------------------------------------------ "seen" list (Supabase)
+
+export interface SeenRow { source: AutoSource; ext_id: string; target: 'log' | 'txn'; row_id: string; label: string; undone?: boolean; created_at?: string }
+
+/**
+ * Claim items before adding them. The primary key (user, source, ext_id) means each
+ * item can only ever be claimed once, even if two syncs race. Returns the ids we won.
+ */
+export async function claim(rows: SeenRow[]): Promise<Set<string>> {
+  if (!rows.length) return new Set();
+  const { data, error } = await supabase.from('auto_seen')
+    .upsert(rows, { onConflict: 'user_id,source,ext_id', ignoreDuplicates: true })
+    .select('ext_id');
+  if (error) throw new Error(error.message);
+  return new Set((data ?? []).map((r) => r.ext_id as string));
+}
+
+/** Already-seen ids among these, so we don't even try them again. */
+export async function seenIds(source: AutoSource, ids: string[]): Promise<Set<string>> {
+  if (!ids.length) return new Set();
+  const { data, error } = await supabase.from('auto_seen').select('ext_id').eq('source', source).in('ext_id', ids);
+  if (error) throw new Error(error.message);
+  return new Set((data ?? []).map((r) => r.ext_id as string));
+}
+
+export async function recentAuto(limit = 30): Promise<SeenRow[]> {
+  const { data, error } = await supabase.from('auto_seen').select('*').order('created_at', { ascending: false }).limit(limit);
+  if (error) throw new Error(error.message);
+  return (data ?? []) as SeenRow[];
+}
+
+/** Undo: remember it as undone, so the next sync never adds it again. */
+export async function markUndone(source: AutoSource, extId: string) {
+  const { error } = await supabase.from('auto_seen').update({ undone: true }).eq('source', source).eq('ext_id', extId);
+  if (error) throw new Error(error.message);
+}

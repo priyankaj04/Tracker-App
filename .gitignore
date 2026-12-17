@@ -39,3 +39,12 @@ yarn-error.*
 # generated native folders
 /ios
 /android
+
+.env
+
+# App icon images (owner-supplied fan art): kept on this Mac only, never pushed.
+# EAS still uploads them because .easignore does not list them.
+/assets/icon.jpg
+/assets/icon-tall.png
+/assets/icon.png
+/assets/android-icon-foreground.png

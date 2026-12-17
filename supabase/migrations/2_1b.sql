@@ -1,0 +1,11 @@
+-- =====================================================================
+-- Show Up · Release 2.1, small follow-up
+-- Run after 2_1.sql. Safe to run again.
+--
+-- The MINI tags on today's plan are worked out from today's check-in
+-- (energy + applyEnergy()), not stored in the plan. This column remembers
+-- which button you pressed on a Drained or Low morning:
+--   true  = "Use this plan"  (non-priority habits show as MINI)
+--   false = "Keep full plan" (everything stays full)
+-- =====================================================================
+alter table public.checkins add column if not exists use_mini boolean not null default true;

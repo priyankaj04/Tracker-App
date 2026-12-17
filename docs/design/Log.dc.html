@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Log a habit — timer</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Lilita+One&family=Nunito:wght@500;700;800;900&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#5B3FB0}a:hover{color:#3E2885}
+.d{font-family:'Lilita One',Nunito,sans-serif;font-weight:400}
+</style>
+</helmet>
+<div style="width:390px;height:844px;box-sizing:border-box;background:#C8EEDC;font-family:Nunito,system-ui,sans-serif;color:#2B2340;position:relative;overflow:hidden;display:flex;flex-direction:column">
+
+<div style="padding:20px 20px 14px;display:flex;align-items:center;gap:12px">
+  <a href="Main.dc.html" aria-label="Back to home" style="width:44px;height:44px;border-radius:14px;background:#FFFBF5;display:grid;place-items:center;color:#2B2340"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></a>
+  <div style="flex:1">
+    <div style="font-size:12px;font-weight:900;color:#24533F">LOGGING</div>
+    <h1 class="d" style="margin:0;font-size:28px;line-height:1">Guitar</h1>
+  </div>
+  <div style="font-size:13px;font-weight:900;background:#FFFBF5;border-radius:99px;padding:6px 12px">5-day streak</div>
+</div>
+
+<div style="flex:1;background:#FFFBF5;border-radius:32px 32px 0 0;padding:20px;display:flex;flex-direction:column;gap:16px">
+
+  <div style="display:flex;gap:10px;align-items:flex-start">
+    <div style="width:40px;height:40px;border-radius:50%;background:#C8EEDC;display:grid;place-items:center;font-weight:900;flex:none">P</div>
+    <div style="background:#F3EEE6;border-radius:4px 18px 18px 18px;padding:10px 14px;font-size:14px;font-weight:700;line-height:1.35"><b>Phoebe:</b> Your fingers sound more confident every day.</div>
+  </div>
+
+  <div role="tablist" aria-label="How to log" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));background:#F3EEE6;border-radius:16px;padding:4px;gap:4px">
+    <button role="tab" aria-selected="false" style="height:44px;border:0;border-radius:12px;background:transparent;font:800 14px Nunito,sans-serif;color:#6A6080">Tap done</button>
+    <button role="tab" aria-selected="false" style="height:44px;border:0;border-radius:12px;background:transparent;font:800 14px Nunito,sans-serif;color:#6A6080">Amount</button>
+    <button role="tab" aria-selected="true" style="height:44px;border:0;border-radius:12px;background:#2B2340;font:800 14px Nunito,sans-serif;color:#fff">Timer</button>
+  </div>
+
+  <div style="display:grid;place-items:center;padding:6px 0">
+    <div style="width:230px;height:230px;border-radius:50%;background:conic-gradient(#3FA67A 0 81%,#E3F5EC 81% 100%);display:grid;place-items:center">
+      <div style="width:192px;height:192px;border-radius:50%;background:#FFFBF5;display:grid;place-items:center;text-align:center">
+        <div>
+          <div class="d" style="font-size:52px;line-height:1">24:18</div>
+          <div style="font-size:13px;font-weight:800;color:#6A6080;margin-top:4px">of 30 min goal</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px">
+    <button style="height:54px;border-radius:18px;border:2px solid #2B2340;background:transparent;font:900 16px Nunito,sans-serif;color:#2B2340">Pause</button>
+    <button style="height:54px;border-radius:18px;border:0;background:#E8774A;font:900 16px Nunito,sans-serif;color:#2B2340">Finish &amp; log</button>
+  </div>
+
+  <div style="display:flex;flex-direction:column;gap:6px">
+    <label for="note" style="font-size:13px;font-weight:900">What did you practise?</label>
+    <input id="note" value="Barre chords + first verse of Wonderwall" style="height:46px;border:1.5px solid #E6DCCD;border-radius:14px;background:#fff;padding:0 14px;font:700 15px Nunito,sans-serif;color:#2B2340">
+  </div>
+
+  <div style="display:flex;align-items:center;gap:12px;background:#FFEBA8;border-radius:18px;padding:12px 14px">
+    <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#2B2340" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h13v5a6 6 0 0 1-6 6H10a6 6 0 0 1-6-6z"/><path d="M17 10h1.5a2.5 2.5 0 0 1 0 5H17"/><path d="M8 3v2M12 3v2"/></svg>
+    <div style="font-size:14px;font-weight:800;line-height:1.3">Finish now for <b>+4 cups</b>: timer bonus and your 6th guitar day in a row.</div>
+  </div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

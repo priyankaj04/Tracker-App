@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Stats — the ratings</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Lilita+One&family=Nunito:wght@500;700;800;900&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#5B3FB0}a:hover{color:#3E2885}
+.d{font-family:'Lilita One',Nunito,sans-serif;font-weight:400}
+</style>
+</helmet>
+<div style="width:390px;height:844px;box-sizing:border-box;background:#FFFBF5;font-family:Nunito,system-ui,sans-serif;color:#2B2340;position:relative;overflow:hidden">
+<div style="padding:22px 20px 0;display:flex;flex-direction:column;gap:12px">
+
+  <div>
+    <div style="font-size:12px;font-weight:900;color:#5B3FB0">THE RATINGS</div>
+    <h1 class="d" style="margin:2px 0 10px;font-size:30px;line-height:1.05">Season 3 so far</h1>
+    <div role="tablist" aria-label="Time range" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));background:#F3EEE6;border-radius:14px;padding:4px;gap:4px">
+      <button role="tab" aria-selected="false" style="height:40px;border:0;border-radius:10px;background:transparent;font:800 14px Nunito,sans-serif;color:#6A6080">Week</button>
+      <button role="tab" aria-selected="true" style="height:40px;border:0;border-radius:10px;background:#2B2340;font:800 14px Nunito,sans-serif;color:#fff">Month</button>
+      <button role="tab" aria-selected="false" style="height:40px;border:0;border-radius:10px;background:transparent;font:800 14px Nunito,sans-serif;color:#6A6080">Season</button>
+    </div>
+  </div>
+
+  <div style="background:#CFE3FA;border-radius:24px;padding:14px 16px;display:flex;align-items:center;gap:12px">
+    <div style="flex:1">
+      <div style="font-size:12px;font-weight:900;color:#2E4A6B">SHOWED UP ON</div>
+      <div class="d" style="font-size:44px;line-height:1">82%</div>
+      <div style="font-size:13px;font-weight:800;color:#2E4A6B">of planned habits · up from 71% in November</div>
+    </div>
+    <div data-picture-slot="contain" style="width:96px;height:96px;flex:none;border-radius:22px;background:#FFFBF5;border:4px solid #fff;box-shadow:0 6px 16px rgba(43,35,64,.16);transform:rotate(-5deg);display:grid;place-items:center;text-align:center;font-size:11px;font-weight:900;color:#2E4A6B;padding:6px;box-sizing:border-box">Celebration sticker</div>
+  </div>
+
+  <div style="background:#fff;border:1.5px solid #EFE6DA;border-radius:22px;padding:12px 14px">
+    <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:8px"><h2 class="d" style="margin:0;font-size:18px">December</h2><span style="font-size:12px;font-weight:800;color:#6A6080">darker = more done</span></div>
+    <div style="display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px">
+      <sc-for list="{{cells}}" as="c" hint-placeholder-count="35"><div style="height:18px;border-radius:5px;background:{{c.bg}}"></div></sc-for>
+    </div>
+  </div>
+
+  <div style="background:#fff;border:1.5px solid #EFE6DA;border-radius:22px;padding:12px 14px;display:flex;flex-direction:column;gap:7px">
+    <h2 class="d" style="margin:0 0 2px;font-size:18px">Hours by habit this month</h2>
+    <sc-for list="{{bars}}" as="b" hint-placeholder-count="5">
+      <div style="display:grid;grid-template-columns:76px minmax(0,1fr) 44px;gap:8px;align-items:center;font-size:13px;font-weight:800">
+        <span>{{b.n}}</span>
+        <div style="height:14px;border-radius:7px;background:#F3EEE6"><div style="height:14px;border-radius:7px;width:{{b.w}};background:{{b.c}}"></div></div>
+        <span style="text-align:right">{{b.h}}</span>
+      </div>
+    </sc-for>
+  </div>
+
+  <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px">
+    <div style="background:#C8EEDC;border-radius:20px;padding:12px 14px">
+      <div style="font-size:12px;font-weight:800;color:#24533F">Your best slot</div>
+      <div class="d" style="font-size:20px;line-height:1.15">7–9 AM</div>
+      <div style="font-size:12px;font-weight:800;color:#24533F">92% done on time</div>
+    </div>
+    <div style="background:#FFD9C2;border-radius:20px;padding:12px 14px">
+      <div style="font-size:12px;font-weight:800;color:#6B3A1F">Most skipped</div>
+      <div class="d" style="font-size:20px;line-height:1.15">Drawing</div>
+      <div style="font-size:12px;font-weight:800;color:#6B3A1F">usually on Saturdays</div>
+    </div>
+  </div>
+</div>
+<nav style="position:absolute;left:12px;right:12px;bottom:14px;height:66px;background:#2B2340;border-radius:24px;display:flex;align-items:center;justify-content:space-around;color:#fff">
+  <a href="Main.dc.html" aria-label="Home" style="color:#fff;display:grid;place-items:center;width:48px;height:48px"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg></a>
+  <a href="Routine.dc.html" aria-label="Routine" style="color:#fff;display:grid;place-items:center;width:48px;height:48px"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg></a>
+  <a href="Log.dc.html" aria-label="Log a habit" style="width:56px;height:56px;border-radius:50%;background:#E8774A;display:grid;place-items:center;margin-top:-30px;border:5px solid #FFFBF5;color:#fff"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></a>
+  <a href="Cafe.dc.html" aria-label="Café rewards" style="color:#fff;display:grid;place-items:center;width:48px;height:48px"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h13v5a6 6 0 0 1-6 6H10a6 6 0 0 1-6-6z"/><path d="M17 10h1.5a2.5 2.5 0 0 1 0 5H17"/></svg></a>
+  <a href="Analytics.dc.html" aria-label="Stats and recap" style="color:#FFEBA8;display:grid;place-items:center;width:48px;height:48px"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M5 20V11M12 20V5M19 20v-6"/></svg></a>
+</nav>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const lv = [0,3,2,3,1,3,2, 3,3,2,0,3,3,2, 3,1,3,3,2,3,3, 2,3,3,0,0,0,0, 0,0,0,0,0,0,0];
+    const shade = ['#F3EEE6','#E6DDF8','#B9A5EC','#6E52C4'];
+    const cells = lv.map((v, i) => ({ bg: i === 0 || i > 16 ? '#FBF7F0' : shade[v] }));
+    const bars = [
+      { n: 'Coding', h: '24.5h', w: '100%', c: '#7FAEE6' },
+      { n: 'Gym', h: '16h', w: '65%', c: '#F2CD4A' },
+      { n: 'Learning', h: '13h', w: '53%', c: '#EE9AB4' },
+      { n: 'Guitar', h: '9.5h', w: '39%', c: '#6CC9A0' },
+      { n: 'Drawing', h: '3h', w: '12%', c: '#F4A57E' }
+    ];
+    return { cells, bars };
+  }
+}
+</script>
+</body>
+</html>
