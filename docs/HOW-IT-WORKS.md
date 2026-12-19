@@ -275,3 +275,36 @@ It's a native package, so it needs a new APK (`eas build -p android --profile pr
 - `app.json` says `"userInterfaceStyle": "light"`: the app has one light design, so a phone in dark mode no longer tints built-in parts.
 - Text follows the phone's text size, up to 1.4× for body text and 1.2× for titles, so very large settings don't cut text off inside buttons.
 - With "Remove animations" on in the phone's accessibility settings, confetti, the intro and the flame's flicker are skipped (`prefersReducedMotion()` in `effects.ts`).
+
+## 12. Updates without reinstalling (EAS Update)
+
+The app on your phone has two layers:
+- **The native app (the APK):** Android code, permissions, native libraries. Changing these still needs a new build and install.
+- **The JavaScript bundle:** every screen and rule you write in `app/` and `src/`. This can now be replaced over the internet.
+
+How it flows:
+1. You change JavaScript, then run `npx eas-cli update --channel preview --environment preview --platform android --message "what changed"`.
+   (`npm run update` does the same if eas-cli is installed globally. Don't edit that script line: `package.json` scripts are part of the fingerprint, so changing them makes updates stop reaching the installed build until the next build.)
+2. EAS bundles the code and stores it on Expo's servers under the **preview** channel. Builds from the `preview` profile in `eas.json` listen to that channel.
+3. When the app opens (`checkAutomatically: ON_LOAD` in `app.json`), it asks for a newer bundle, downloads it, and uses it the **next** time it starts. Settings → App → tap the version row to fetch and restart right away.
+
+**Runtime version** (`runtimeVersion.policy: "fingerprint"`): a fingerprint of the native layer. An update only goes to builds with the same fingerprint, so an update that needs new native code can never land on an old APK and crash it. If you add a native package (`npx expo install` of something with Android code), make a new build instead.
+
+Settings → App shows the version and build number (`version` and `versionCode` from `app.json`, read with `expo-application`) and which update is running (`expo-updates`).
+
+Gmail now also reads bank transaction alert emails with the SMS rules (`parseEmail` in `src/logic/auto.ts`).
+
+## 13. Steps on Home, workouts straight away, Stats on one page
+
+- **Steps today (Home):** `readStepsToday()` in `src/data/auto.ts` asks Health Connect for today's total (midnight → now). `AutoProvider` keeps it in `stepsToday` and refreshes it every time the app comes to the front; pull-to-refresh or a tap on the card refreshes it too. The goal is the steps habit's goal, or 8,000 (`stepsSummary`). The steps *habit* is still logged with the full day's total the next morning.
+- **Workouts → Gym:** Health Connect is now read every time you come back to the app (at most once a minute), not every 10 minutes (`syncDue`). A workout saved in another app (10+ minutes long) is logged under your workout habit, unless you already logged that habit that day. The other app has to save workouts to Health Connect: check Health Connect → App permissions → that app → Exercise is allowed to write.
+- **Stats on one page:** one Week / Month / Season switch drives every section. New sections use `src/logic/overview.ts`: `goalSummary` (bar + one line per goal; weight goals predict a date), `stepsByDay` + `stepsStats` (Health Connect's daily totals for the last 30 days, older days from the steps habit's logs), `habitSessions`, `sleepAverage`, `weightChange`, `moneyInPeriod`.
+
+## 14. Each habit's progress page
+
+`app/habit/[habitId].tsx`, opened from the chart button on a row in Habits, or "See progress" in the Home lineup's long-press menu. The numbers come from `src/logic/habitStats.ts`:
+- `habitMeasure`: what the habit counts in. Timed habits or "min" habits → hours; amount habits (steps, kg) → their unit; tap habits → times done.
+- `habitTotals`: total, sessions, average per session, days a week over the last 4 weeks vs the habit's target.
+- `dailySeries` (14 or 30 days) and `weeklySeries` (12 weeks, Monday to Sunday) feed the bar charts; tap a bar to see its value.
+- `weekdayCounts` and `timeOfDay` (morning, afternoon, evening, night) show when you usually do it.
+- `plannedDone`: on days it was on your saved plan, how often you did it.

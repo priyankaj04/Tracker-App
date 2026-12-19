@@ -1,4 +1,4 @@
-// Home: what needs you, then today's lineup, then streak and stats.
+// Home: what needs you, then today's lineup, steps today, then streak and stats.
 // (Mockup 1 put the streak first; the owner chose "lineup first" in the Dec 2026 polish,
 // so logging is visible without scrolling.)
 import { MenuView, type MenuAction, type MenuComponentRef } from '@expo/ui/community/menu';
@@ -17,12 +17,15 @@ import { homeNotices, weekStrip, weightJourney, type Notice, type NoticeKind } f
 import { bestStreak, currentStreak } from '../../src/logic/streaks';
 import { showRecapCard } from '../../src/logic/recap';
 import { useExtras } from '../../src/state/Extras';
+import { useAuto } from '../../src/state/Auto';
+import { guessHealthMap, stepsSummary } from '../../src/logic/auto';
 import { Flame } from '../../src/components/flame';
 import { CountUp, GrowBar, PopIn } from '../../src/components/motion';
+import { tapHaptic } from '../../src/lib/effects';
 import type { Habit, PlanItem } from '../../src/lib/types';
 import { useApp } from '../../src/state/AppData';
 import { useStickerOfDay } from '../../src/state/useStickerOfDay';
-import { coaches, colors, fonts, onPastel } from '../../src/theme';
+import { coaches, colors, fonts, onPastel, strong } from '../../src/theme';
 
 export default function Home() {
   const { ready, error, profile, habits, habitsById, logs, todayPlan, todayItems, pending, refresh, addStarterHabits, checkin, savedDays, logHabit, deleteLog, saveTodayPlan, timer } = useApp();
@@ -32,6 +35,7 @@ export default function Home() {
   const [menu, setMenu] = useState(false);
   const [pulling, setPulling] = useState(false); // pull-to-refresh spinner
   const { balance, todayMode } = useExtras();
+  const { settings: autoSettings, available: autoAvailable, stepsToday, refreshSteps } = useAuto();
   // The check-in card shows in the morning (before noon) until you've checked in.
   const showCheckin = ready && !checkin && nowMinutes() < 12 * 60 && (todayPlan?.items.length ?? 0) > 0;
 
@@ -99,7 +103,7 @@ export default function Home() {
   if (!ready) return <HomeSkeleton />;
 
   const notices = homeNotices({ checkin: showCheckin, toConfirm, recap: showRecapCard(new Date().getDay(), nowMinutes()), mode: todayMode });
-  async function pull() { setPulling(true); await refresh(); setPulling(false); }
+  async function pull() { setPulling(true); await Promise.all([refresh(), refreshSteps()]); setPulling(false); }
 
   const strip = weekStrip(logs, today);
   const weight = weightJourney(logs, habits, today);
@@ -125,6 +129,14 @@ export default function Home() {
                 <Path d="M4 8h13v5a6 6 0 0 1-6 6H10a6 6 0 0 1-6-6z" /><Path d="M17 10h1.5a2.5 2.5 0 0 1 0 5H17" /><Path d="M8 3v2M12 3v2" />
               </Svg>
               <CountUp value={balance} style={{ fontFamily: fonts.bodyHeavy, fontSize: 13, color: colors.ink }} />
+            </Pressable>
+            {/* Inbox: one tap, next to your menu. The dot counts habits waiting to be confirmed. */}
+            <Pressable onPress={() => router.push('/inbox')} style={s.inbox} hitSlop={4} accessibilityRole="button"
+              accessibilityLabel={toConfirm ? `Inbox: ${toConfirm} to confirm` : 'Inbox'}>
+              <Svg width={20} height={20} viewBox="0 0 24 24" fill="none" stroke={colors.ink} strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round">
+                <Path d="M4 13l2.5-7.5A2 2 0 0 1 8.4 4h7.2a2 2 0 0 1 1.9 1.5L20 13" /><Path d="M4 13v5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5h-5l-1 2h-4l-1-2z" />
+              </Svg>
+              {toConfirm ? <View style={s.badge}><Body size={10} weight="heavy" color="#fff">{toConfirm > 9 ? '9+' : toConfirm}</Body></View> : null}
             </Pressable>
             <Pressable onPress={() => setMenu(true)} accessibilityRole="button" accessibilityLabel="Menu: habits, goals, café, settings and more" style={s.avatar} hitSlop={4}>
               <View style={s.initial}><Body size={14} weight="heavy">{name.slice(0, 1).toUpperCase()}</Body></View>
@@ -172,6 +184,19 @@ export default function Home() {
             {!todayMode ? <Button title="Plan my day" kind="outline" onPress={() => router.navigate('/plan')} /> : null}
           </View>
         ) : null}
+
+        <StepsCard
+          connected={!!autoSettings.health?.on}
+          available={autoAvailable.health}
+          today={stepsToday}
+          goalHabit={(() => {
+            // The steps habit you picked in Automatic logging, or the one we'd guess.
+            const picked = autoSettings.health?.steps;
+            const id = picked === undefined ? guessHealthMap(habits).steps : picked ?? undefined;
+            return id ? habitsById[id] : undefined;
+          })()}
+          onRefresh={refreshSteps}
+        />
 
         <View style={s.streak}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
@@ -225,7 +250,6 @@ export default function Home() {
       <Sheet visible={menu} onClose={() => setMenu(false)} kicker={name.toUpperCase()} title="Backstage">
         {([
           ['Habits', 'Your cast: add, edit, move times', '/habits'],
-          ['Inbox', toConfirm ? `${toConfirm} to confirm with one tap` : 'Confirm what you did with one tap', '/inbox'],
           ['This week', 'Your weekly script and Monica’s changes', '/week'],
           ['The Café', `${balance} cups to spend · Break day pass`, '/cafe'],
           ['Goals', 'Where this is going, with predictions', '/goals'],
@@ -262,18 +286,20 @@ function LineupRow({ item, h, done, minsLogged, timerBusy, onQuickLog, onSkip }:
     { id: 'details', title: 'Log with details' },
     { id: 'timer', title: 'Start a timer', attributes: { hidden: !timed || done || timerBusy } },
     { id: 'plan', title: 'Move on my Plan' },
+    { id: 'progress', title: 'See progress' },
     { id: 'skip', title: 'Skip today', attributes: { hidden: done } },
   ];
   function pick(id: string) {
     if (id === 'details') router.push({ pathname: '/log/[habitId]', params: { habitId: h.id, mode: 'default' } });
     if (id === 'timer') router.push({ pathname: '/log/[habitId]', params: { habitId: h.id, mode: 'timer' } });
     if (id === 'plan') router.navigate('/plan');
+    if (id === 'progress') router.push({ pathname: '/habit/[habitId]', params: { habitId: h.id } });
     if (id === 'skip') onSkip();
   }
   return (
     <View style={s.habit}>
       <Pressable onPress={() => router.push({ pathname: '/log/[habitId]', params: { habitId: h.id, mode: 'default' } })}
-        onLongPress={openMenu} accessibilityHint="Hold for more: start a timer, move it, or skip today"
+        onLongPress={openMenu} accessibilityHint="Hold for more: start a timer, move it, see progress, or skip today"
         accessibilityRole="button" accessibilityLabel={`Log ${h.name}`} style={s.habitMain}>
         <CoachBadge coach={h.coach} />
         <View style={{ flex: 1 }}>
@@ -319,6 +345,55 @@ const NOTICE: Record<NoticeKind, { bg: string; ink: string; href: '/checkin' | '
   recap: { bg: colors.peach, ink: onPastel.peach, href: '/recap' },
   mode: { bg: colors.blue, ink: onPastel.blue, href: '/life' },
 };
+
+/**
+ * Steps today, read live from Health Connect (all your apps and watch, added up).
+ * Refreshes when the app comes to the front, on pull-to-refresh, or when you tap it.
+ * The steps habit itself is logged with the full day's total the next morning.
+ */
+function StepsCard({ connected, available, today, goalHabit, onRefresh }: {
+  connected: boolean; available: boolean; today: { steps: number; at: number } | null;
+  goalHabit: Habit | undefined; onRefresh: () => Promise<void>;
+}) {
+  if (!available) return null; // Expo Go: Health Connect needs the installed app
+  if (!connected) {
+    return (
+      <Pressable onPress={() => router.push('/auto')} style={[s.steps, { flexDirection: 'row', alignItems: 'center' }]} accessibilityRole="button" accessibilityLabel="See your steps here: connect Health Connect">
+        <View style={{ flex: 1 }}>
+          <Body size={12} weight="heavy" color={onPastel.blush}>Steps today</Body>
+          <Body size={14} weight="heavy">Connect Health Connect to see your steps here</Body>
+        </View>
+        <Svg width={18} height={18} viewBox="0 0 24 24" fill="none" stroke={colors.ink} strokeWidth={2.4} strokeLinecap="round" strokeLinejoin="round"><Path d="M9 6l6 6-6 6" /></Svg>
+      </Pressable>
+    );
+  }
+  const sum = stepsSummary(today?.steps ?? 0, goalHabit?.goalAmount);
+  const updated = today ? new Date(today.at) : null;
+  const time = updated ? `${updated.getHours() % 12 || 12}:${String(updated.getMinutes()).padStart(2, '0')} ${updated.getHours() < 12 ? 'AM' : 'PM'}` : '';
+  return (
+    <Pressable
+      onPress={() => { tapHaptic(); void onRefresh(); }}
+      style={({ pressed }) => [s.steps, pressed && { opacity: 0.85 }]}
+      accessibilityRole="button"
+      accessibilityLabel={today ? `${sum.steps} steps today, goal ${sum.goal}. Tap to refresh.` : 'Steps today. Tap to load.'}
+    >
+      <View style={{ flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between' }}>
+        <View>
+          <Body size={12} weight="heavy" color={onPastel.blush}>Steps today</Body>
+          {today ? <CountUp value={sum.steps} style={{ fontFamily: fonts.display, fontSize: 30, lineHeight: 34, color: colors.ink }} />
+            : <Display size={30} style={{ lineHeight: 34 }}>—</Display>}
+        </View>
+        <Body size={12} weight="heavy" color={onPastel.blush} style={{ marginBottom: 6 }}>
+          {!today ? 'Tap to load' : sum.reached ? 'Goal reached!' : `${sum.left.toLocaleString('en-IN')} to go`}
+        </Body>
+      </View>
+      <GrowBar value={sum.progress} color={strong.blush} track={colors.bg} height={8} />
+      <Body size={11} weight="heavy" color={onPastel.blush}>
+        Goal {sum.goal.toLocaleString('en-IN')}{goalHabit ? ` · ${goalHabit.name}` : ''}{time ? ` · from Health Connect, ${time}` : ''}
+      </Body>
+    </Pressable>
+  );
+}
 
 /**
  * "Needs you": the most urgent notice, with the rest behind "+N more".
@@ -374,6 +449,8 @@ const s = StyleSheet.create({
   topRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   cups: { flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: colors.butter, borderRadius: 99, paddingVertical: 5, paddingHorizontal: 10 },
   avatar: { flexDirection: 'row', alignItems: 'center', gap: 4, height: 40, paddingLeft: 2, paddingRight: 8, borderRadius: 20, backgroundColor: colors.soft },
+  inbox: { width: 40, height: 40, borderRadius: 20, backgroundColor: colors.soft, alignItems: 'center', justifyContent: 'center' },
+  badge: { position: 'absolute', top: -2, right: -2, minWidth: 18, height: 18, borderRadius: 9, paddingHorizontal: 4, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' },
   initial: { width: 36, height: 36, borderRadius: 18, backgroundColor: colors.lilac, alignItems: 'center', justifyContent: 'center' },
   streak: { backgroundColor: colors.lilac, borderRadius: 24, paddingVertical: 16, paddingHorizontal: 18, gap: 10 },
   flame: { width: 62, height: 62, borderRadius: 20, backgroundColor: colors.bg, alignItems: 'center', justifyContent: 'center' },
@@ -382,6 +459,7 @@ const s = StyleSheet.create({
   stripBar: { alignSelf: 'stretch', height: 8, borderRadius: 4, marginBottom: 3 },
   quote: { backgroundColor: colors.bg, borderRadius: 14, paddingHorizontal: 12, paddingVertical: 8 },
   grid: { flexDirection: 'row', gap: 10 },
+  steps: { backgroundColor: colors.blush, borderRadius: 20, paddingVertical: 12, paddingHorizontal: 14, gap: 6, minHeight: 56 },
   tile: { flex: 1, borderRadius: 20, paddingVertical: 12, paddingHorizontal: 14 },
   tileNum: { lineHeight: 28 },
   empty: { backgroundColor: colors.soft, borderRadius: 18, padding: 14, gap: 6 },

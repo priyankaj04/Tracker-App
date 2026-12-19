@@ -21,7 +21,9 @@ import { applyChange, missedYesterday, monicaSummary, suggestChanges } from '../
 import { earlyLate, insights, predictDay, weightTrend } from '../src/logic/insights';
 import { dsaSummary, pipeline } from '../src/logic/internship';
 import type { Application, Mode, Purchase } from '../src/lib/types';
-import { cleanMerchant, guessCategory, guessHealthMap, healthToLogs, isSamePayment, looksLikeBankSender, moneyLabel, parseBankSms, parseReceipt, senderName } from '../src/logic/auto';
+import { dailySeries, habitMeasure, habitTotals, plannedDone, timeOfDay, weekdayCounts, weeklySeries } from '../src/logic/habitStats';
+import { goalSummary, habitSessions, moneyInPeriod, sleepAverage, stepsByDay, stepsStats, weightChange } from '../src/logic/overview';
+import { cleanMerchant, guessCategory, guessHealthMap, healthToLogs, isSamePayment, looksLikeBankSender, moneyLabel, parseBankSms, parseEmail, parseReceipt, senderName, stepsSummary, syncDue } from '../src/logic/auto';
 import { logCelebration } from '../src/logic/celebrate';
 import { bestSlot, hoursByHabit, monthCells, mostSkipped, periods, seasonStart, showedUp, slotLabel } from '../src/logic/stats';
 
@@ -632,6 +634,17 @@ test('receipt emails: sender, amount, subscription; promos and refunds skipped',
   assert.equal(parseReceipt('Myntra <hi@myntra.com>', 'Flat 50% off! Sale ends tonight', 'Orders over Rs 999'), null);
   assert.equal(parseReceipt('Amazon <x@amazon.in>', 'Refund processed for your order', 'Rs 499 refunded'), null);
 });
+test('bank alert emails: payee, amount, debit or credit', () => {
+  const from = 'canarabank@canarabank.com';
+  const snippet = 'Dear Customer, Thanking you for banking with Canara Bank. An amount of INR 50.00 has been DEBITED on 07/12/26 from your account XXX123 to RAVI KUMAR with UPI Ref No.:111122223333. Total Available Balance INR 1,386.06.';
+  const r = parseEmail(from, 'UPI/IMPS/MB Transaction Alert', snippet)!;
+  assert.deepEqual([r.amount, r.kind, r.merchant], [50, 'expense', 'Ravi Kumar']);
+  const c = parseEmail(from, 'Transaction Alert', 'Dear Customer, An amount of INR 1,200.00 has been CREDITED to your account XXX123 from ASHA via UPI.')!;
+  assert.deepEqual([c.amount, c.kind], [1200, 'income']);
+  // Receipts still go through the receipt rules; a bank's offer email is not a payment.
+  assert.equal(parseEmail('Spotify <no-reply@spotify.com>', 'Your Spotify Premium receipt', 'Thanks for your payment of ₹119.00')!.merchant, 'Spotify');
+  assert.equal(parseEmail(from, 'Special offer on home loans', 'Get loans up to INR 50,00,000 at low rates'), null);
+});
 test('the same payment from SMS and email is one payment', () => {
   assert.equal(isSamePayment({ amount: 119, day: '2026-12-16' }, { amount: 119, day: '2026-12-17' }), true);
   assert.equal(isSamePayment({ amount: 119, day: '2026-12-10' }, { amount: 119, day: '2026-12-17' }), false);
@@ -653,6 +666,73 @@ test('health records become logs for the habits you picked', () => {
   ], map, hb, WED);
   assert.deepEqual(logs.map((l) => l.label), ['Gym · 52 min', 'Steps · 8,420 steps', 'Weight · 76.9 kg']);
   assert.equal(logs[0].durationSec, 52 * 60);
+});
+
+test('steps card: today against the steps habit goal, or 8,000', () => {
+  assert.deepEqual(stepsSummary(6000, 10000), { steps: 6000, goal: 10000, progress: 0.6, left: 4000, reached: false });
+  assert.deepEqual(stepsSummary(9000, null), { steps: 9000, goal: 8000, progress: 1, left: 0, reached: true });
+});
+test('health is read on every return to the app, payments at most every 10 minutes', () => {
+  const t = 1_000_000_000;
+  assert.deepEqual(syncDue({ health: t - 90_000, money: t - 5 * 60_000 }, t), { health: true, money: false });
+  assert.deepEqual(syncDue({ health: t - 20_000, money: t - 11 * 60_000 }, t), { health: false, money: true });
+  assert.deepEqual(syncDue({ health: 0, money: 0 }, t), { health: true, money: true });
+});
+
+console.log('stats: one page');
+test('goal summaries: count, checklist and weight with a prediction', () => {
+  const count = goalSummary({ id: 'c', kind: 'count', title: 'Learn 5 songs', target: 5, progress: 2, dueDate: null, habitId: null, items: [] }, [], WED);
+  assert.deepEqual([count.fraction, count.right, count.line], [0.4, '2 of 5', '3 to go']);
+  const list = goalSummary({ id: 'l', kind: 'checklist', title: 'DSA', target: null, progress: 0, dueDate: null, habitId: null,
+    items: [{ text: 'a', done: true }, { text: 'b', done: false }, { text: 'c', done: true }, { text: 'd', done: false }] }, [], WED);
+  assert.deepEqual([list.fraction, list.right], [0.5, '2 of 4']);
+  const kgLogs = [0, 7, 14].map((i) => log('w', addDays(WED, i - 14), { amount: 80 - i / 7 }));
+  const w = goalSummary({ id: 'w', kind: 'weight', title: 'Weight', target: 76, progress: 0, dueDate: null, habitId: 'w', items: [] }, kgLogs, WED);
+  assert.equal(w.right, '78 kg now');
+  assert.equal(w.fraction, 0.5); // 80 → 78 of the way to 76
+  assert.match(w.line, /reach 76 kg around/);
+});
+test('money in a stretch: spent, income, biggest categories first', () => {
+  const t = (amount: number, category: string, txnDate: string, kind: 'expense' | 'income' = 'expense') => ({ id: `${amount}${category}`, kind, amount, category, note: null, txnDate, source: 'manual' });
+  const m = moneyInPeriod([t(100, 'Food', WED), t(300, 'Bills', WED), t(50, 'Food', addDays(WED, -1)), t(1000, 'Other', WED, 'income'), t(999, 'Food', addDays(WED, -30))], { from: addDays(WED, -6), to: WED });
+  assert.deepEqual([m.spent, m.income, m.byCategory.map((c) => c.category)], [450, 1000, ['Bills', 'Food']]);
+});
+test('steps: Health Connect days win over logged days; average, best, goal days', () => {
+  const st = habit('st', { unit: 'steps', logType: 'amount' });
+  const days = stepsByDay([log('st', addDays(WED, -2), { amount: 4000 }), log('st', addDays(WED, -1), { amount: 1 })], st.id,
+    [{ day: addDays(WED, -1), steps: 9000 }, { day: WED, steps: 3000 }], { from: addDays(WED, -2), to: WED });
+  assert.deepEqual(days.map((d) => d.steps), [4000, 9000, 3000]);
+  assert.deepEqual(stepsStats(days, 8000), { total: 16000, avg: 5333, best: { day: addDays(WED, -1), steps: 9000 }, daysHit: 1 });
+});
+test('workouts, sleep and weight in a stretch', () => {
+  const gym = habit('gym', { unit: 'min' });
+  const p = { from: addDays(WED, -6), to: WED };
+  assert.deepEqual(habitSessions([log('gym', WED, { durationSec: 3000 }), log('gym', addDays(WED, -1), { amount: 40 }), log('gym', addDays(WED, -9), { amount: 40 })], gym, p), { sessions: 2, minutes: 90 });
+  const sleep = habit('sl', { unit: 'hours', logType: 'amount' });
+  assert.equal(sleepAverage([log('sl', WED, { amount: 7 }), log('sl', addDays(WED, -1), { amount: 8 })], sleep, p), 7.5);
+  assert.deepEqual(weightChange([log('w', addDays(WED, -5), { amount: 80 }), log('w', WED, { amount: 79.4 })], 'w', p), { from: 80, to: 79.4, change: -0.6 });
+  assert.equal(weightChange([log('w', WED, { amount: 79 })], 'w', p), null);
+});
+
+test('one habit: measure, day and week series, totals', () => {
+  const gym = habit('gym', { unit: 'min', daysPerWeek: 4 });
+  const tap = habit('j', { unit: '', logType: 'tap' });
+  const ls = [log('gym', WED, { durationSec: 3600 }), log('gym', addDays(WED, -1), { amount: 30 }), log('gym', addDays(WED, -8), { amount: 60 })];
+  assert.equal(habitMeasure(gym, ls), 'minutes');
+  assert.equal(habitMeasure(tap, []), 'count');
+  assert.deepEqual(dailySeries(ls, gym, WED, 3).map((d) => d.value), [0, 30, 60]);
+  // WED is Wednesday 16 Dec: this week starts Mon 14, last week Mon 7.
+  assert.deepEqual(weeklySeries(ls, gym, WED, 2), [{ week: '2026-12-07', value: 60, days: 1 }, { week: '2026-12-14', value: 90, days: 2 }]);
+  const t = habitTotals(ls, gym, WED);
+  assert.deepEqual([t.total, t.sessions, t.perSession, t.activeDays, t.daysPerWeek, t.target, t.since, t.daysSince], [150, 3, 50, 3, 0.8, 4, '2026-12-08', 9]);
+});
+test('one habit: weekdays, time of day, planned vs done', () => {
+  const ls = [log('gym', WED, { loggedAt: `${WED}T07:30:00` }), log('gym', addDays(WED, -7), { loggedAt: `${addDays(WED, -7)}T22:00:00` }), log('gym', addDays(WED, -1), { loggedAt: `${addDays(WED, -1)}T01:00:00` })];
+  assert.deepEqual(weekdayCounts(ls, 'gym').map((d) => d.days), [0, 1, 2, 0, 0, 0, 0]);
+  const minuteOf = (iso: string) => Number(iso.slice(11, 13)) * 60 + Number(iso.slice(14, 16));
+  assert.deepEqual(timeOfDay(ls, 'gym', minuteOf).map((x) => x.count), [1, 0, 0, 2]);
+  const plans = [plan(addDays(WED, -1), [['gym', 420]]), plan(addDays(WED, -2), [['gym', 420]]), plan(WED, [['gym', 420]])];
+  assert.deepEqual(plannedDone(plans, ls, 'gym', WED), { planned: 2, kept: 1, skipped: 1, percent: 50 });
 });
 
 console.log('phase 3: celebrations');

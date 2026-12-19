@@ -2,12 +2,15 @@
 //   You       name, wake / weekend wake / sleep (in a dialog with −15 / +15 steppers)
 //   Fixed times  college, work... (tap one to edit it in a dialog, or add a new one)
 //   Mini versions, stickers, the setup quiz, sign out.
+//   App       version + build, which over-the-air update is running, check for updates.
 // Every save shows a toast; anything destructive asks first in a dialog.
 import { router } from 'expo-router';
 import { useState, type ReactNode } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
+import * as Application from 'expo-application';
+import * as Updates from 'expo-updates';
 import Svg, { Path } from 'react-native-svg';
 import { Sheet, useFeedback, useEdited } from '../src/components/feedback';
 import { Field, TimeStepper, WeekdayPicker } from '../src/components/inputs';
@@ -18,7 +21,7 @@ import { MiniSheet } from '../src/components/MiniSheet';
 import { addFromPhone, licenseLabel } from '../src/data/stickers';
 import { OFFLINE_STICKERS, friendlyError, isOfflineError } from '../src/lib/net';
 import { supabase } from '../src/lib/supabase';
-import { WEEKDAY_SHORT, formatMinutes, toMinutes } from '../src/lib/time';
+import { WEEKDAY_SHORT, dayKey, formatMinutes, prettyDay, toMinutes } from '../src/lib/time';
 import type { FixedBlock, Habit, Profile, Sticker } from '../src/lib/types';
 import { MAX_SEASON } from '../src/logic/rewards';
 import { useApp } from '../src/state/AppData';
@@ -134,6 +137,8 @@ export default function Settings() {
           <Row title="Re-run the setup quiz" sub="Update your times and goals" onPress={rerunQuiz} />
           <Row title="Sign out" sub="Your data stays safe in your account" onPress={signOut} />
         </Section>
+
+        <AppVersion />
         <View style={{ height: 30 }} />
       </ScrollView>
 
@@ -141,6 +146,46 @@ export default function Settings() {
       <BlockSheet draft={block} setDraft={setBlock} />
       <MiniSheet habit={mini} setHabit={setMini} />
     </SafeAreaView>
+  );
+}
+
+/**
+ * Which version is on this phone, and a button to fetch a new one.
+ *  - Version + build come from the installed APK (app.json "version" / "versionCode").
+ *  - "Update" is the over-the-air JavaScript update (EAS Update) running on top of it:
+ *    `npm run update` publishes one; the app downloads it on launch or when you tap here.
+ */
+function AppVersion() {
+  const { toast } = useFeedback();
+  const [checking, setChecking] = useState(false);
+  const version = `Version ${Application.nativeApplicationVersion ?? '?'} · build ${Application.nativeBuildVersion ?? '?'}`;
+  const when = Updates.createdAt
+    ? `${prettyDay(dayKey(Updates.createdAt))}, ${formatMinutes(Updates.createdAt.getHours() * 60 + Updates.createdAt.getMinutes())}`
+    : '';
+  const running = Updates.isEmbeddedLaunch || !Updates.updateId
+    ? 'No updates yet: running the code from the install'
+    : `Update from ${when} (${Updates.updateId.slice(0, 8)})`;
+
+  async function check() {
+    if (!Updates.isEnabled) { toast('Updates only work in the installed app'); return; }
+    setChecking(true);
+    try {
+      const result = await Updates.checkForUpdateAsync();
+      if (!result.isAvailable) { toast('You have the latest version'); return; }
+      await Updates.fetchUpdateAsync();
+      toast('Update downloaded. Restarting…');
+      await Updates.reloadAsync(); // restarts the app on the new code
+    } catch (e) {
+      toast(friendlyError(e, 'Could not check for updates'));
+    } finally {
+      setChecking(false);
+    }
+  }
+
+  return (
+    <Section title="App">
+      <Row title={version} sub={checking ? 'Checking for updates…' : `${running}. Tap to check for updates.`} onPress={check} />
+    </Section>
   );
 }
 

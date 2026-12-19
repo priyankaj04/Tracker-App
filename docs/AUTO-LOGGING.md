@@ -19,7 +19,11 @@ Turn it on and allow "Read SMS". Only messages from bank-like senders (for examp
 
 > Google Play restricts the SMS permission for apps it publishes. That's fine here: the APK is installed directly, not through the Play Store.
 
-## 4. Gmail receipts (needs a one-time Google Cloud setup)
+## 4. Gmail receipts and bank alerts (needs a one-time Google Cloud setup)
+
+Two kinds of email are read (sender, subject and Gmail's short preview only):
+- **Receipts** ("Your Spotify receipt … ₹119"): the sender becomes the note.
+- **Bank transaction alerts** ("INR 50.00 has been DEBITED … to RAVI"): read with the same rules as a bank SMS (`parseEmail` → `parseBankSms`), so the payee becomes the note and credits count as income. If the same payment also arrives as an SMS, it is added once.
 
 Google only lets an app read Gmail if the app is registered. It's free.
 

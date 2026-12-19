@@ -13,7 +13,7 @@ import { PermissionsAndroid, Platform } from 'react-native';
 import { SmsInbox } from '../../modules/sms-inbox';
 import { supabase } from '../lib/supabase';
 import { addDays, dayKey } from '../lib/time';
-import { type AutoSource, type FoundMoney, type HealthItem, looksLikeBankSender, parseBankSms, parseReceipt } from '../logic/auto';
+import { type AutoSource, type FoundMoney, type HealthItem, looksLikeBankSender, parseBankSms, parseEmail } from '../logic/auto';
 
 export class NeedsInstalledApp extends Error {
   constructor() { super('This needs the installed app (the APK), not Expo Go.'); }
@@ -82,6 +82,51 @@ export async function readHealth(days = 7): Promise<HealthItem[]> {
     if (steps > 0) out.push({ extId: `steps:${day}`, kind: 'steps', day, at: to.toISOString(), steps });
   }
   return out;
+}
+
+/**
+ * Today's steps so far (midnight → now), added up by Health Connect across every app
+ * and watch without double counting. null if Health Connect can't be read right now
+ * (not allowed, not installed, or the app isn't on screen).
+ */
+export async function readStepsToday(): Promise<number | null> {
+  const H = healthLib();
+  if (!H) return null;
+  try {
+    await H.initialize();
+    const from = new Date(`${dayKey()}T00:00:00`);
+    const agg = await H.aggregateRecord({
+      recordType: 'Steps',
+      timeRangeFilter: { operator: 'between', startTime: from.toISOString(), endTime: new Date().toISOString() },
+    });
+    return (agg as { COUNT_TOTAL?: number }).COUNT_TOTAL ?? 0;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Steps per day for the last `days` days (today included, at most 30: older data needs
+ * an extra Health Connect permission). [] if Health Connect can't be read right now.
+ */
+export async function readStepsDaily(days: number): Promise<{ day: string; steps: number }[]> {
+  const H = healthLib();
+  if (!H) return [];
+  try {
+    await H.initialize();
+    const today = dayKey();
+    const out: { day: string; steps: number }[] = [];
+    for (let i = Math.min(30, days) - 1; i >= 0; i--) {
+      const day = addDays(today, -i);
+      const from = new Date(`${day}T00:00:00`);
+      const to = i === 0 ? new Date() : new Date(`${addDays(day, 1)}T00:00:00`);
+      const agg = await H.aggregateRecord({ recordType: 'Steps', timeRangeFilter: { operator: 'between', startTime: from.toISOString(), endTime: to.toISOString() } });
+      out.push({ day, steps: (agg as { COUNT_TOTAL?: number }).COUNT_TOTAL ?? 0 });
+    }
+    return out;
+  } catch {
+    return [];
+  }
 }
 
 // ------------------------------------------------------------------ bank SMS
@@ -162,10 +207,11 @@ export async function disconnectGmail() {
   try { await G.GoogleSignin.signOut(); } catch { /* already gone */ }
 }
 
-const RECEIPT_QUERY = '(receipt OR invoice OR "order confirmation" OR "payment successful" OR "payment received" OR renewal OR "thank you for your order" OR "your order")';
+// Receipts, plus bank transaction alerts ("INR 50.00 has been DEBITED").
+const RECEIPT_QUERY = '(receipt OR invoice OR "order confirmation" OR "payment successful" OR "payment received" OR renewal OR "thank you for your order" OR "your order" OR debited OR credited OR "transaction alert")';
 
 /**
- * Receipts from the last `days` days. Only each email's sender, subject and Gmail's
+ * Receipts and bank alerts from the last `days` days. Only each email's sender, subject and Gmail's
  * short preview are read (format=metadata): never the full email.
  */
 export async function readGmail(days = 14): Promise<FoundPayment[]> {
@@ -177,16 +223,19 @@ export async function readGmail(days = 14): Promise<FoundPayment[]> {
   const auth = { Authorization: `Bearer ${accessToken}` };
   const after = addDays(dayKey(), -days).replace(/-/g, '/');
   const q = encodeURIComponent(`after:${after} ${RECEIPT_QUERY}`);
-  const list = await fetch(`https://gmail.googleapis.com/gmail/v1/users/me/messages?q=${q}&maxResults=40`, { headers: auth });
+  const list = await fetch(`https://gmail.googleapis.com/gmail/v1/users/me/messages?q=${q}&maxResults=100`, { headers: auth });
   if (!list.ok) throw new Error(`Gmail said ${list.status}`);
   const ids = ((await list.json()).messages ?? []) as { id: string }[];
+  // Skip emails already added (or undone) before, so each sync only opens new ones.
+  const seen = await seenIds('gmail', ids.map(({ id }) => `gm:${id}`));
   const out: FoundPayment[] = [];
   for (const { id } of ids) {
+    if (seen.has(`gm:${id}`)) continue;
     const r = await fetch(`https://gmail.googleapis.com/gmail/v1/users/me/messages/${id}?format=metadata&metadataHeaders=From&metadataHeaders=Subject`, { headers: auth });
     if (!r.ok) continue;
     const m = await r.json() as { snippet?: string; internalDate?: string; payload?: { headers?: { name: string; value: string }[] } };
     const h = (name: string) => m.payload?.headers?.find((x) => x.name.toLowerCase() === name)?.value ?? '';
-    const found = parseReceipt(h('from'), h('subject'), m.snippet ?? '');
+    const found = parseEmail(h('from'), h('subject'), m.snippet ?? '');
     if (found) out.push({ source: 'gmail', extId: `gm:${id}`, day: localDay(Number(m.internalDate ?? Date.now())), found });
   }
   return out;

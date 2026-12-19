@@ -1,7 +1,8 @@
 // Automatic logging, run for the whole app: useAuto().
 //
-// When the app opens (and when it comes back after 10+ minutes), every source
-// you turned on is read, and what it finds is logged straight away:
+// When the app opens, and every time it comes back to the front, Health Connect is
+// read (at most once a minute); bank SMS and Gmail at most every 10 minutes
+// (syncDue in src/logic/auto.ts). What's found is logged straight away:
 //   Health Connect → logs (Gym · 52 min, Steps · 8,420)
 //   bank SMS, Gmail → expenses (−₹420 · Zomato)
 // Each item is "claimed" in the auto_seen table first, so it's added once, ever.
@@ -14,11 +15,9 @@ import * as auto from '../data/auto';
 import { updateProfileFields } from '../data/extras';
 import { dayKey } from '../lib/time';
 import type { AutoSettings } from '../lib/types';
-import { type AutoSource, type HealthKind, guessHealthMap, healthToLogs, isSamePayment, moneyLabel } from '../logic/auto';
+import { type AutoSource, type HealthKind, guessHealthMap, healthToLogs, isSamePayment, moneyLabel, syncDue } from '../logic/auto';
 import { useApp } from './AppData';
 import { useMoney } from './Money';
-
-const QUIET_MINUTES = 10; // don't re-read sources more often than this on their own
 
 interface AutoValue {
   settings: AutoSettings;
@@ -27,7 +26,11 @@ interface AutoValue {
   lastSync: number | null;
   lastError: string | null;
   recent: auto.SeenRow[];                 // newest first
-  syncNow: () => Promise<number>;
+  /** Read the sources now. Default: all of them; `{ money: false }` = Health Connect only. */
+  syncNow: (parts?: { health?: boolean; money?: boolean }) => Promise<number>;
+  /** Today's steps so far from Health Connect (null = not connected or can't read yet). */
+  stepsToday: { steps: number; at: number } | null;
+  refreshSteps: () => Promise<void>;
   connect: (s: AutoSource) => Promise<string>;     // returns a message for a toast
   disconnect: (s: AutoSource) => Promise<void>;
   setHealthHabit: (kind: HealthKind, habitId: string | null) => Promise<void>;
@@ -45,6 +48,7 @@ export function AutoProvider({ children }: { children: ReactNode }) {
   const [lastError, setLastError] = useState<string | null>(null);
   const [recent, setRecent] = useState<auto.SeenRow[]>([]);
   const busy = useRef(false);
+  const [stepsToday, setStepsToday] = useState<{ steps: number; at: number } | null>(null);
   const settings: AutoSettings = profile?.auto ?? {};
   const available = { health: auto.healthAvailable(), sms: auto.smsAvailable(), gmail: auto.gmailAvailable() };
 
@@ -54,7 +58,9 @@ export function AutoProvider({ children }: { children: ReactNode }) {
     setProfile({ ...profile, auto: next });
   }, [profile, setProfile]);
 
-  const syncNow = useCallback(async () => {
+  const syncNow = useCallback(async (parts: { health?: boolean; money?: boolean } = {}) => {
+    const doHealth = parts.health ?? true;
+    const doMoney = parts.money ?? true;
     if (busy.current || !profile) return 0;
     busy.current = true;
     setSyncing(true);
@@ -65,7 +71,7 @@ export function AutoProvider({ children }: { children: ReactNode }) {
       // ---- Health Connect → logs
       // Health Connect only answers apps that are on screen (reading in the background needs
       // an extra permission we don't ask for), so skip it while e.g. the Google sign-in sheet is open.
-      if (settings.health?.on && available.health && AppState.currentState === 'active') {
+      if (doHealth && settings.health?.on && available.health && AppState.currentState === 'active') {
         try {
           const guessed = guessHealthMap(habits);
           const h = settings.health;
@@ -90,10 +96,10 @@ export function AutoProvider({ children }: { children: ReactNode }) {
 
       // ---- bank SMS + Gmail → expenses
       const payments: auto.FoundPayment[] = [];
-      if (settings.sms?.on && available.sms) {
+      if (doMoney && settings.sms?.on && available.sms) {
         try { payments.push(...await auto.readSms(7)); } catch (e) { errors.push(`SMS: ${e instanceof Error ? e.message : e}`); }
       }
-      if (settings.gmail?.on && available.gmail) {
+      if (doMoney && settings.gmail?.on && available.gmail) {
         try { payments.push(...await auto.readGmail(14)); } catch (e) { errors.push(`Gmail: ${e instanceof Error ? e.message : e}`); }
       }
       if (payments.length) {
@@ -128,17 +134,31 @@ export function AutoProvider({ children }: { children: ReactNode }) {
     return added;
   }, [profile, settings, available.health, available.sms, available.gmail, habits, habitsById, logs, logHabit, txns, saveTxn]);
 
-  // On open, and when the app comes back to the front after a while.
+  // Today's steps for Home. Health Connect only answers while the app is on screen.
+  const healthOn = !!(settings.health?.on && available.health);
+  const refreshSteps = useCallback(async () => {
+    if (!healthOn || AppState.currentState !== 'active') return;
+    const steps = await auto.readStepsToday();
+    if (steps !== null) setStepsToday({ steps, at: Date.now() });
+  }, [healthOn]);
+
+  // On open, and every time the app comes back to the front (see syncDue for how often).
   const syncRef = useRef(syncNow);
   useEffect(() => { syncRef.current = syncNow; }, [syncNow]);
+  const stepsRef = useRef(refreshSteps);
+  useEffect(() => { stepsRef.current = refreshSteps; }, [refreshSteps]);
   const anyOn = !!(settings.health?.on || settings.sms?.on || settings.gmail?.on);
   useEffect(() => {
     if (!ready || !anyOn) return;
-    let last = 0;
+    const last = { health: 0, money: 0 };
     const run = async () => {
-      if (Date.now() - last < QUIET_MINUTES * 60000) return;
-      last = Date.now();
-      const n = await syncRef.current().catch(() => 0);
+      const now = Date.now();
+      const due = syncDue(last, now);
+      void stepsRef.current(); // cheap: always refresh the steps card
+      if (!due.health && !due.money) return;
+      if (due.health) last.health = now;
+      if (due.money) last.money = now;
+      const n = await syncRef.current({ health: due.health, money: due.money }).catch(() => 0);
       if (n > 0) toast(`Added ${n} automatically · see Inbox to undo`);
     };
     void run();
@@ -157,7 +177,9 @@ export function AutoProvider({ children }: { children: ReactNode }) {
       const n = await auto.connectHealth();
       if (!n) return 'Nothing was allowed. You can change this in Health Connect.';
       const g = guessHealthMap(habits);
-      await saveSettings({ ...settings, health: { on: true, exercise: g.exercise ?? null, steps: g.steps ?? null, sleep: g.sleep ?? null, weight: g.weight ?? null } });
+      // A kind with no matching habit is left out (not saved as "none"), so it keeps
+      // being guessed: a Gym habit you add later still gets your workouts.
+      await saveSettings({ ...settings, health: { on: true, exercise: g.exercise, steps: g.steps, sleep: g.sleep, weight: g.weight } });
       return 'Health Connect on';
     }
     if (source === 'sms') {
@@ -188,7 +210,7 @@ export function AutoProvider({ children }: { children: ReactNode }) {
     await auto.markUndone(row.source, row.ext_id);
   }, [deleteLog, deleteTxn]);
 
-  const value: AutoValue = { settings, available, syncing, lastSync, lastError, recent, syncNow, connect, disconnect, setHealthHabit, undo };
+  const value: AutoValue = { settings, available, syncing, lastSync, lastError, recent, syncNow, stepsToday, refreshSteps, connect, disconnect, setHealthHabit, undo };
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 

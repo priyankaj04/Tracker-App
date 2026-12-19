@@ -10,6 +10,7 @@
     "@react-native-google-signin/google-signin": "^17.0.0",
     "@supabase/supabase-js": "^2.120.1",
     "expo": "~58.1.3",
+    "expo-application": "~58.1.2",
     "expo-audio": "~58.0.12",
     "expo-build-properties": "~58.0.12",
     "expo-calendar": "~58.0.8",
@@ -28,6 +29,7 @@
     "expo-sharing": "~58.0.24",
     "expo-splash-screen": "~58.0.15",
     "expo-status-bar": "~58.0.6",
+    "expo-updates": "~58.0.24",
     "react": "19.3.0",
     "react-native": "0.88.2",
     "react-native-health-connect": "^5.2.0",
@@ -52,7 +54,8 @@
     "typecheck": "tsc --noEmit && tsc --noEmit -p scripts",
     "test": "tsx scripts/test-logic.ts",
     "lint": "expo lint",
-    "stickers:upload": "tsx scripts/upload-stickers.ts"
+    "stickers:upload": "tsx scripts/upload-stickers.ts",
+    "update": "eas update --channel preview --environment preview --platform android"
   },
   "private": true
 }

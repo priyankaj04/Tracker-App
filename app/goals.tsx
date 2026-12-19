@@ -14,6 +14,7 @@ import { Body, Button } from '../src/components/ui';
 import { MONTH_SHORT, addDays, dayKey, daysBetween, parseDay } from '../src/lib/time';
 import type { Goal, GoalItem, GoalKind, Habit, LogEntry } from '../src/lib/types';
 import { earlyLate, predictDay, weightTrend } from '../src/logic/insights';
+import { weighIns } from '../src/logic/overview';
 import { useApp } from '../src/state/AppData';
 import { useExtras } from '../src/state/Extras';
 import { colors, onPastel } from '../src/theme';
@@ -22,15 +23,6 @@ const MONTH_LONG = ['January', 'February', 'March', 'April', 'May', 'June', 'Jul
 const nice = (d: string) => `${parseDay(d).getDate()} ${MONTH_LONG[parseDay(d).getMonth()]}`;
 const monthOf = (d: string) => MONTH_LONG[parseDay(d).getMonth()];
 const kg = (n: number) => `${Math.round(n * 10) / 10} kg`;
-
-/** Weigh-ins from the kg habit (latest per day). */
-function weighIns(logs: LogEntry[], habitId: string | null) {
-  const byDay = new Map<string, number>();
-  for (const l of [...logs].sort((a, b) => a.loggedAt.localeCompare(b.loggedAt))) {
-    if (l.habitId === habitId && l.amount != null) byDay.set(l.logDate, l.amount);
-  }
-  return [...byDay].map(([day, v]) => ({ day, kg: v })).sort((a, b) => a.day.localeCompare(b.day));
-}
 
 export default function Goals() {
   const { habits, logs } = useApp();

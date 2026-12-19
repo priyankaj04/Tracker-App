@@ -155,3 +155,11 @@
 **Render prop / function as children**: passing a function where children usually go, so the parent can hand values to what it draws. (We tried one for the lineup menu, then made the row its own component instead.)
 
 **Reduce motion**: an accessibility setting ("Remove animations"). Apps should skip decorative movement when it's on.
+
+**EAS Update / OTA update**: "over the air". Sending new JavaScript to an installed app over the internet, with no reinstall. Native changes still need a build.
+
+**Channel**: the name a build listens on for updates (ours: `preview`). `npm run update` publishes to it.
+
+**Runtime version / fingerprint**: a label for the native layer of a build. Updates only reach builds whose label matches, so they can't break an older APK.
+
+**Aggregate (Health Connect)**: asking Health Connect for a total over a time range (e.g. steps from midnight to now) instead of reading every record. It adds up all apps and watches without counting the same step twice.

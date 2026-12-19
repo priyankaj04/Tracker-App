@@ -1,6 +1,7 @@
 // Automatic logging rules, as pure functions (tested in scripts/test-logic.ts).
 //   parseBankSms     "Rs.420.00 debited from A/c XX12 to ZOMATO on 16-12-26" → ₹420 expense, Zomato, Food
 //   parseReceipt     a receipt email's sender, subject and preview → ₹649 Spotify, Bills
+//   parseEmail       bank alert emails (read like an SMS) or receipts
 //   guessCategory    merchant/text → one of the Money categories
 //   healthToLogs     Health Connect records → logs for the habits you picked
 // Reading the phone (SMS, Health Connect, Gmail) happens in src/data/auto.ts.
@@ -64,8 +65,8 @@ export function parseBankSms(body: string): FoundMoney | null {
   // "debited ... and credited to X" is still a payment out: debit wins.
   const kind: TxnKind = debit ? 'expense' : 'income';
   const who = kind === 'expense'
-    ? /(?:\bto|\bat|\btowards|\bVPA|\binfo:?)\s+([A-Za-z0-9@._&' -]{2,40}?)(?=\s+(?:on|via|ref|upi|using|from|avl|bal|for|by|dated)\b|[.,;(]|$)/i.exec(body)
-    : /(?:\bfrom|\bby)\s+([A-Za-z0-9@._&' -]{2,40}?)(?=\s+(?:on|via|ref|upi|avl|bal|to|dated)\b|[.,;(]|$)/i.exec(body);
+    ? /(?:\bto|\bat|\btowards|\bVPA|\binfo:?)\s+([A-Za-z0-9@._&' -]{2,40}?)(?=\s+(?:on|via|ref|upi|using|from|avl|bal|for|by|dated|with)\b|[.,;(]|$)/i.exec(body)
+    : /(?:\bfrom|\bby)\s+([A-Za-z0-9@._&' -]{2,40}?)(?=\s+(?:on|via|ref|upi|avl|bal|to|dated|with)\b|[.,;(]|$)/i.exec(body);
   const merchant = cleanMerchant(who?.[1] ?? (kind === 'expense' ? 'Payment' : 'Money in'));
   const category = kind === 'income' ? 'Other' : guessCategory(`${merchant} ${body}`);
   return { amount, merchant, kind, category, subscription: SUBSCRIPTION.test(body) };
@@ -97,6 +98,22 @@ export function parseReceipt(from: string, subject: string, snippet: string): Fo
   if (!(amount > 0) || amount > 10_00_000) return null;
   const merchant = senderName(from);
   return { amount, merchant, kind: 'expense', category: guessCategory(`${merchant} ${text}`), subscription: SUBSCRIPTION.test(`${merchant} ${text}`) };
+}
+
+/** Bank alert emails ("INR 50.00 has been DEBITED ... to RAVI") read like a bank SMS. */
+const BANK_ALERT = /\b(debited|credited)\b/i;
+
+/**
+ * Any email → money, or null. A bank's transaction alert is read with the bank SMS
+ * rules (the payee becomes the note); everything else must look like a receipt.
+ */
+export function parseEmail(from: string, subject: string, snippet: string): FoundMoney | null {
+  const text = `${subject} ${snippet}`;
+  if (looksLikeBankSender(from) && BANK_ALERT.test(text)) {
+    const found = parseBankSms(text);
+    if (found) return found;
+  }
+  return parseReceipt(from, subject, snippet);
 }
 
 // ---------------------------------------------------------------- Health Connect
@@ -169,4 +186,21 @@ export function isSamePayment(a: { amount: number; day: string }, b: { amount: n
   if (Math.abs(a.amount - b.amount) > 0.009) return false;
   const diff = Math.abs(new Date(`${a.day}T12:00:00`).getTime() - new Date(`${b.day}T12:00:00`).getTime()) / 86400000;
   return diff <= 2;
+}
+
+// ---------------------------------------------------------------- steps card + timing
+
+/** Home's steps card: today's total against the steps habit's goal (8,000 if it has none). */
+export function stepsSummary(steps: number, goal: number | null | undefined) {
+  const target = goal && goal > 0 ? goal : 8000;
+  return { steps, goal: target, progress: Math.min(1, steps / target), left: Math.max(0, target - steps), reached: steps >= target };
+}
+
+/**
+ * Which sources to read now. Health Connect is quick and on the phone, so it's read every
+ * time you come back to the app (at most once a minute): a workout you just saved in
+ * another app shows up straight away. SMS and Gmail wait 10 minutes between reads.
+ */
+export function syncDue(last: { health: number; money: number }, now: number) {
+  return { health: now - last.health >= 60_000, money: now - last.money >= 10 * 60_000 };
 }

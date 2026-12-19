@@ -16,7 +16,7 @@
       },
       "predictiveBackGestureEnabled": false,
       "package": "com.priyanka.showup",
-      "versionCode": 8,
+      "versionCode": 9,
       "permissions": [
         "android.permission.READ_SMS",
         "android.permission.health.READ_EXERCISE",
@@ -88,6 +88,14 @@
         "projectId": "15470a54-ccbb-4927-bc24-af159291b3f3"
       }
     },
-    "owner": "priyankaj04"
+    "owner": "priyankaj04",
+    "runtimeVersion": {
+      "policy": "fingerprint"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/15470a54-ccbb-4927-bc24-af159291b3f3",
+      "checkAutomatically": "ON_LOAD",
+      "fallbackToCacheTimeout": 0
+    }
   }
 }

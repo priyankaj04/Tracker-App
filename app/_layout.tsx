@@ -75,6 +75,7 @@ function SignedOutStack() {
       <Stack.Protected guard={false} redirectTo={{ name: 'sign-in' }}>
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="log/[habitId]" />
+        <Stack.Screen name="habit/[habitId]" />
         <Stack.Screen name="setup/index" />
         <Stack.Screen name="checkin" />
         <Stack.Screen name="stickers" />

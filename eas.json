@@ -8,7 +8,8 @@
       "distribution": "internal",
       "android": {
         "buildType": "apk"
-      }
+      },
+      "channel": "development"
     },
     "preview": {
       "distribution": "internal",
@@ -16,7 +17,8 @@
         "buildType": "apk",
         "credentialsSource": "local"
       },
-      "environment": "preview"
+      "environment": "preview",
+      "channel": "preview"
     }
   }
 }

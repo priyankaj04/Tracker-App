@@ -132,6 +132,11 @@ export default function Habits() {
               </View>
             </Pressable>
             <View style={s.timeRow}>
+              <Pressable onPress={() => router.push({ pathname: '/habit/[habitId]', params: { habitId: h.id } })} style={[s.nudge, { marginRight: 'auto' }]}
+                accessibilityRole="button" accessibilityLabel={`See ${h.name} progress`}>
+                {/* Three bars: "see progress" */}
+                <Svg width={18} height={18} viewBox="0 0 24 24" fill="none" stroke={colors.ink} strokeWidth={2.6} strokeLinecap="round"><Path d="M6 20V13M12 20V5M18 20v-9" /></Svg>
+              </Pressable>
               <Pressable onPress={() => nudge(h, -15)} style={s.nudge} accessibilityRole="button" accessibilityLabel={`${h.name} 15 minutes earlier`}>
                 <Body weight="heavy">−</Body>
               </Pressable>
