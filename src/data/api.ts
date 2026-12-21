@@ -1,8 +1,8 @@
 // Reading data from Supabase. Writes go through queue.ts so they work offline.
 import { supabase } from '../lib/supabase';
 import { addDays, dayKey } from '../lib/time';
-import type { Budget, Checkin, DayPlan, FixedBlock, Habit, LogEntry, Profile, SavingsGoal, Sticker, Subscription, Transaction } from '../lib/types';
-import { fromHabit, fromProfile, toBlock, toBudget, toCheckin, toGoal, toHabit, toLog, toPlan, toProfile, toSticker, toSub, toTxn } from './mappers';
+import type { Budget, CreditEvent, Checkin, DayPlan, FixedBlock, Habit, LogEntry, Profile, SavingsGoal, Sticker, Subscription, Transaction } from '../lib/types';
+import { fromHabit, fromProfile, toBlock, toBudget, toCheckin, toCredit, toGoal, toHabit, toLog, toPlan, toProfile, toSticker, toSub, toTxn } from './mappers';
 
 /** How far back the app loads logs: enough for streaks and stats. */
 export const HISTORY_DAYS = 120;
@@ -101,6 +101,13 @@ export async function fetchBudgets(): Promise<Budget[]> {
 export async function fetchGoals(): Promise<SavingsGoal[]> {
   return (check(await supabase.from('savings_goals').select('*').eq('archived', false).order('created_at')) ?? []).map(toGoal);
 }
+/** Credit (pay later) events from `since` on. [] until 3_credit.sql has been run, so Money still loads. */
+export async function fetchCreditEvents(since: string): Promise<CreditEvent[]> {
+  const { data, error } = await supabase.from('credit_events').select('*').gte('event_day', since).order('event_day');
+  if (error) return [];
+  return (data ?? []).map(toCredit);
+}
+
 export async function fetchSubscriptions(): Promise<Subscription[]> {
   return (check(await supabase.from('subscriptions').select('*').order('next_date')) ?? []).map(toSub);
 }

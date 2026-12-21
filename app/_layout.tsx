@@ -81,6 +81,7 @@ function SignedOutStack() {
         <Stack.Screen name="stickers" />
         <Stack.Screen name="settings" />
         <Stack.Screen name="budgets" />
+        <Stack.Screen name="credit" />
         <Stack.Screen name="cafe" />
         <Stack.Screen name="recap" />
         <Stack.Screen name="week" />
@@ -147,6 +148,7 @@ function SignedInStack() {
       <Stack.Screen name="stickers" />
       <Stack.Screen name="settings" />
       <Stack.Screen name="budgets" />
+      <Stack.Screen name="credit" />
       <Stack.Screen name="cafe" />
       <Stack.Screen name="recap" />
       <Stack.Screen name="week" />

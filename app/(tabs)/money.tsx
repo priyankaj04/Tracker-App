@@ -10,6 +10,8 @@ import { Donut, GoalSheet, TxnSheet, categoryStyle } from '../../src/components/
 import { Body, Button, Display, StickerSlot } from '../../src/components/ui';
 import { MONTH_SHORT, addDays, dayKey, parseDay } from '../../src/lib/time';
 import type { SavingsGoal, Transaction, TxnKind } from '../../src/lib/types';
+import { CreditRow } from '../../src/components/credit';
+import { creditSummary } from '../../src/logic/credit';
 import { budgetRows, formatRupees, leftToSpend, monthKey, monthTotals, paceCheck, rachelMoneyLine, shortLabel } from '../../src/logic/money';
 import { useMoney } from '../../src/state/Money';
 import { useStickerOfDay } from '../../src/state/useStickerOfDay';
@@ -19,7 +21,7 @@ import { TabSpacer } from '../../src/components/screen';
 const MONTH_LONG = ['JANUARY', 'FEBRUARY', 'MARCH', 'APRIL', 'MAY', 'JUNE', 'JULY', 'AUGUST', 'SEPTEMBER', 'OCTOBER', 'NOVEMBER', 'DECEMBER'];
 
 export default function Money() {
-  const { txns, budgets, goals, error, refresh } = useMoney();
+  const { txns, budgets, goals, credits, error, refresh } = useMoney();
   const today = dayKey();
   const { sticker, uri } = useStickerOfDay(today);
   const [txnOpen, setTxnOpen] = useState<{ kind: TxnKind; editing: Transaction | null } | null>(null);
@@ -33,6 +35,8 @@ export default function Money() {
   const pace = paceCheck(totals.spent, budgetTotal, today);
   const maxCat = Math.max(1, ...totals.byCategory.map((c) => c.amount));
   const goal = goals[0] ?? null;
+  const creditRows = useMemo(() => creditSummary(credits, today), [credits, today]);
+  const creditThisMonth = creditRows.reduce((sum, r) => sum + r.usedThisMonth, 0);
   const [showAll, setShowAll] = useState(false);
   // This month first; "Show all" adds everything older too.
   const thisMonth = txns.filter((t) => monthKey(t.txnDate) === month);
@@ -110,6 +114,19 @@ export default function Money() {
           </View>
           <GrowBar value={goal && goal.target > 0 ? goal.saved / goal.target : 0} color={colors.ink} track={colors.bg} height={10} style={{ marginTop: 8 }} />
           <Body size={12} weight="heavy" color={onPastel.butter} style={{ marginTop: 6 }}>Every ₹500 saved also earns 10 cups</Body>
+        </Pressable>
+
+        <Pressable onPress={() => router.push('/credit')} accessibilityRole="button" accessibilityLabel="Pay later. Tap for what's due and the analysis." style={s.card}>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline' }}>
+            <Display size={18}>Pay later</Display>
+            <Body size={12} weight="heavy" color={colors.mute}>tap for analysis</Body>
+          </View>
+          {creditRows.length === 0 ? (
+            <Body size={13} weight="heavy" color={colors.mute}>LazyPay, Snapmint and Slice show up here from their SMS: what you used, what’s due, and if you paid.</Body>
+          ) : creditRows.map((r) => <CreditRow key={r.provider} status={r} today={today} />)}
+          {creditThisMonth > 0 ? (
+            <Body size={12} weight="heavy" color={colors.mute}>{formatRupees(Math.round(creditThisMonth))} bought on credit this month (already in your spending)</Body>
+          ) : null}
         </Pressable>
 
         <View style={{ gap: 6 }}>

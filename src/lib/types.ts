@@ -111,6 +111,25 @@ export interface Transaction {
   txnDate: string;    // local "YYYY-MM-DD"
   source: string;     // 'manual' for now
 }
+/**
+ * Pay later / credit apps (LazyPay, Snapmint, Slice), read from SMS.
+ *   spend  = you bought something on credit (also saved as an expense that day)
+ *   bill   = a bill or EMI reminder: how much and by when
+ *   repaid = you paid it back (never counted as spending again)
+ */
+export type CreditProvider = 'lazypay' | 'snapmint' | 'slice';
+export type CreditKind = 'spend' | 'bill' | 'repaid';
+export interface CreditEvent {
+  id: string;               // made on the phone
+  provider: CreditProvider;
+  kind: CreditKind;
+  amount: number;
+  day: string;              // local "YYYY-MM-DD" the SMS arrived
+  dueDay: string | null;    // bills only
+  merchant: string | null;  // spends only
+  extId: string;            // "sms:123", "gm:abc" or "manual:<id>": each message is saved once
+  source: 'sms' | 'gmail' | 'manual';
+}
 /** A standing monthly limit for one category. */
 export interface Budget { category: string; amount: number }
 export interface SavingsGoal { id: string; name: string; target: number; saved: number }

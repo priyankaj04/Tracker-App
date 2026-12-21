@@ -25,7 +25,7 @@ export type OutboxItem =
   | { kind: 'upsert'; table: SyncTable; row: Record<string, unknown>; onConflict: string }
   | { kind: 'delete'; table: SyncTable; id: string };
 
-export type MoneyTable = 'transactions' | 'budgets' | 'savings_goals' | 'subscriptions';
+export type MoneyTable = 'transactions' | 'budgets' | 'savings_goals' | 'subscriptions' | 'credit_events';
 /** Every table the generic upsert/delete writes can reach. */
 export type SyncTable = MoneyTable | 'habits' | 'fixed_blocks' | 'rewards' | 'purchases' | 'streak_freezes' | 'modes' | 'goals'
   | 'progress_photos' | 'dsa_problems' | 'projects' | 'applications';

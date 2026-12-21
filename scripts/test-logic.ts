@@ -25,6 +25,8 @@ import { dailySeries, habitMeasure, habitTotals, plannedDone, timeOfDay, weekday
 import { goalSummary, habitSessions, moneyInPeriod, sleepAverage, stepsByDay, stepsStats, weightChange } from '../src/logic/overview';
 import { cleanMerchant, guessCategory, guessHealthMap, healthToLogs, isSamePayment, looksLikeBankSender, moneyLabel, parseBankSms, parseEmail, parseReceipt, senderName, stepsSummary, syncDue } from '../src/logic/auto';
 import { logCelebration } from '../src/logic/celebrate';
+import { CREDIT_START_DAY, classifySms, creditInsights, creditLine, creditProviderOf, creditSummary, parseDueDate } from '../src/logic/credit';
+import type { CreditEvent } from '../src/lib/types';
 import { bestSlot, hoursByHabit, monthCells, mostSkipped, periods, seasonStart, showedUp, slotLabel } from '../src/logic/stats';
 
 let passed = 0;
@@ -785,6 +787,141 @@ test('Home shows the most urgent notice first: check-in, inbox, recap, then mode
   assert.equal(homeNotices({ checkin: false, toConfirm: 1, recap: false, mode: null })[0].title, '1 to confirm in your inbox');
   assert.deepEqual(homeNotices({ checkin: false, toConfirm: 0, recap: false, mode: null }), []);
   assert.equal(homeNotices({ checkin: false, toConfirm: 0, recap: false, mode: 'sick' })[0].title, 'Sick day: rest, nothing is planned');
+});
+
+// ---------------------------------------------------------------- pay later (credit) SMS
+test('credit: the provider comes from the sender id, or from a bank message naming it', () => {
+  assert.deepEqual(creditProviderOf('JM-LZYPAY', 'anything'), { provider: 'lazypay', fromProvider: true });
+  assert.deepEqual(creditProviderOf('AX-SNPMNT', 'anything'), { provider: 'snapmint', fromProvider: true });
+  assert.deepEqual(creditProviderOf('VM-SLICEIT', 'anything'), { provider: 'slice', fromProvider: true });
+  assert.deepEqual(creditProviderOf('AX-CANBNK', 'Rs.1240 debited from A/c XX12 to LAZYPAY'), { provider: 'lazypay', fromProvider: false });
+  assert.equal(creditProviderOf('AX-HDFCBK', 'Rs.420 debited to ZOMATO'), null);
+});
+test('credit: due dates in the usual SMS shapes', () => {
+  assert.equal(parseDueDate('is due on 05-Jan-2027', '2026-12-28'), '2027-01-05');
+  assert.equal(parseDueDate('due by 5th Jan', '2026-12-28'), '2027-01-05');
+  assert.equal(parseDueDate('Due date: 05/01/27', '2026-12-28'), '2027-01-05');
+  assert.equal(parseDueDate('pay by Jan 7, 2027', '2026-12-28'), '2027-01-07');
+  assert.equal(parseDueDate('due on 3 Dec', '2026-12-28'), '2026-12-03'); // already past: still this year
+  assert.equal(parseDueDate('no date here', '2026-12-28'), null);
+});
+test('credit: a pay-later purchase is credit used AND an expense today', () => {
+  const r = classifySms('JM-LZYPAY', 'Rs.420.00 spent at SWIGGY using your LazyPay account on 20-12-2026.', '2026-12-20');
+  assert.deepEqual(r.credit, { provider: 'lazypay', kind: 'spend', amount: 420, dueDay: null, merchant: 'Swiggy' });
+  assert.equal(r.money?.amount, 420);
+  assert.equal(r.money?.kind, 'expense');
+  assert.equal(r.money?.merchant, 'Swiggy · LazyPay');
+  assert.equal(r.money?.category, 'Food');
+});
+test('credit: a bill reminder is a bill, never an expense', () => {
+  const r = classifySms('AX-LZYPAY', 'Your LazyPay bill of Rs 1,240 is due on 05-Jan-2027. Pay now to avoid late fees.', '2026-12-28');
+  assert.deepEqual(r.credit, { provider: 'lazypay', kind: 'bill', amount: 1240, dueDay: '2027-01-05', merchant: null });
+  assert.equal(r.money, null);
+  const emi = classifySms('VK-SNPMNT', 'Your Snapmint EMI of Rs.667 is due on 5th Jan.', '2026-12-28');
+  assert.equal(emi.credit?.kind, 'bill');
+  assert.equal(emi.credit?.amount, 667);
+});
+test('credit: a repayment marks it paid and is NOT income or a second expense', () => {
+  const fromApp = classifySms('JM-LZYPAY', 'We have received your payment of Rs 1,240. Thank you!', '2027-01-03');
+  assert.equal(fromApp.credit?.kind, 'repaid');
+  assert.equal(fromApp.credit?.amount, 1240);
+  assert.equal(fromApp.money, null);
+  const fromBank = classifySms('AX-CANBNK', 'Rs.1240.00 debited from A/c XX12 to LAZYPAY on 03-01-27. UPI Ref 1234', '2027-01-03');
+  assert.equal(fromBank.credit?.kind, 'repaid');
+  assert.equal(fromBank.credit?.provider, 'lazypay');
+  assert.equal(fromBank.money, null);
+});
+test('credit: OTPs and offers from a provider are skipped; a normal bank SMS passes through', () => {
+  assert.deepEqual(classifySms('JM-LZYPAY', '123456 is your OTP for LazyPay. Do not share.', '2026-12-20'), { credit: null, money: null });
+  assert.deepEqual(classifySms('JM-LZYPAY', 'Congratulations! Your LazyPay limit is increased to Rs 20,000.', '2026-12-20'), { credit: null, money: null });
+  const bank = classifySms('AX-HDFCBK', 'Rs.420.00 debited from A/c XX12 to ZOMATO on 16-12-26', '2026-12-16');
+  assert.equal(bank.credit, null);
+  assert.equal(bank.money?.merchant, 'Zomato');
+});
+test('credit: a bill or purchase with a cashback line is still read; a pure ad is not', () => {
+  assert.equal(classifySms('JM-LZYPAY', 'Your LazyPay bill of Rs 900 is due on 5 Jan. Repay early and get Rs 20 cashback!', '2026-12-28').credit?.kind, 'bill');
+  assert.equal(classifySms('JM-LZYPAY', 'Rs.250 spent at ZEPTO using LazyPay. You earned a cashback reward!', '2026-12-28').credit?.kind, 'spend');
+  assert.deepEqual(classifySms('JM-LZYPAY', 'Shop now, pay later! Get up to Rs 500 cashback on your first order with LazyPay.', '2026-12-28'), { credit: null, money: null });
+});
+test('credit: a Slice savings-account payment stays a normal bank expense', () => {
+  const r = classifySms('VM-SLICEIT', 'Rs.200 sent to RAVI from your slice savings account via UPI', '2026-12-20');
+  assert.equal(r.credit, null);
+  assert.equal(r.money?.amount, 200);
+  const card = classifySms('VM-SLICEIT', 'Rs.350 spent on your slice card at AMAZON', '2026-12-20');
+  assert.equal(card.credit?.kind, 'spend');
+  assert.equal(card.money?.merchant, 'Amazon · Slice');
+});
+test('credit: tracking starts from yesterday (20 Dec 2026)', () => {
+  assert.equal(CREDIT_START_DAY, '2026-12-20');
+});
+
+const ce = (kind: CreditEvent['kind'], amount: number, day: string, extra: Partial<CreditEvent> = {}): CreditEvent => ({
+  id: `${kind}-${day}-${amount}-${Math.random()}`, provider: 'lazypay', kind, amount, day, dueDay: null, merchant: null, extId: `sms:${Math.random()}`, source: 'sms', ...extra,
+});
+test('credit summary: used, then billed, then paid', () => {
+  const spends = [ce('spend', 420, '2026-12-20'), ce('spend', 820, '2026-12-24')];
+  const open = creditSummary(spends, '2026-12-28')[0];
+  assert.equal(open.status, 'open');
+  assert.equal(open.unbilled, 1240);
+  assert.equal(open.usedThisMonth, 1240);
+  assert.equal(creditLine(open, '2026-12-28'), '₹1,240 used · no bill yet');
+
+  const billed = [...spends, ce('bill', 1240, '2027-01-01', { dueDay: '2027-01-05' })];
+  const due = creditSummary(billed, '2027-01-02')[0];
+  assert.equal(due.status, 'due');
+  assert.equal(due.due, 1240);
+  assert.equal(due.daysLeft, 3);
+  assert.equal(creditLine(due, '2027-01-02'), '₹1,240 due 5 Jan · 3 days left');
+
+  const late = creditSummary(billed, '2027-01-07')[0];
+  assert.equal(late.status, 'overdue');
+  assert.equal(creditLine(late, '2027-01-07'), '₹1,240 overdue since 5 Jan');
+
+  const paid = creditSummary([...billed, ce('repaid', 1240, '2027-01-03')], '2027-01-07')[0];
+  assert.equal(paid.status, 'paid');
+  assert.equal(paid.paidDay, '2027-01-03');
+  assert.equal(creditLine(paid, '2027-01-07'), 'Paid ₹1,240 on 3 Jan');
+});
+test('credit summary: a part payment is still due; one repayment seen twice counts once', () => {
+  const bill = ce('bill', 1240, '2027-01-01', { dueDay: '2027-01-05' });
+  const part = creditSummary([bill, ce('repaid', 500, '2027-01-02')], '2027-01-03')[0];
+  assert.equal(part.status, 'due');
+  assert.equal(part.paid, 500);
+  assert.equal(creditLine(part, '2027-01-03'), '₹740 left of ₹1,240 · due 5 Jan');
+  // Bank SMS and the app's own SMS for the same repayment: counted once.
+  const twice = creditSummary([bill, ce('repaid', 600, '2027-01-02'), ce('repaid', 600, '2027-01-02')], '2027-01-03')[0];
+  assert.equal(twice.paid, 600);
+});
+test('credit summary: overdue first, then due soonest, then open, then paid; one row per provider', () => {
+  const rows = creditSummary([
+    ce('repaid', 100, '2027-01-02', { provider: 'slice' }),
+    ce('spend', 300, '2027-01-02', { provider: 'snapmint' }),
+    ce('bill', 900, '2026-12-28', { provider: 'lazypay', dueDay: '2027-01-01' }),
+  ], '2027-01-03');
+  assert.deepEqual(rows.map((r) => `${r.provider}:${r.status}`), ['lazypay:overdue', 'snapmint:open', 'slice:paid']);
+  assert.equal(rows[0].name, 'LazyPay');
+});
+test('credit analysis: per month, average a month, purchases, by app and top shops', () => {
+  const ev = [
+    ce('spend', 400, '2026-12-20', { merchant: 'Swiggy' }),
+    ce('spend', 600, '2026-12-24', { merchant: 'Amazon', provider: 'slice' }),
+    ce('spend', 300, '2027-01-04', { merchant: 'Swiggy' }),
+    ce('spend', 200, '2027-01-10', { merchant: 'Swiggy', provider: 'snapmint' }),
+    ce('bill', 1000, '2027-01-01', { dueDay: '2027-01-05' }),
+    ce('repaid', 1000, '2027-01-03'),
+  ];
+  const a = creditInsights(ev, '2027-01-12');
+  assert.deepEqual(a.months, [{ month: '2026-12', spent: 1000, purchases: 2 }, { month: '2027-01', spent: 500, purchases: 2 }]);
+  assert.equal(a.totalSpent, 1500);
+  assert.equal(a.purchases, 4);
+  assert.equal(a.averagePerMonth, 750);
+  assert.equal(a.averagePurchase, 375);
+  assert.equal(a.repaid, 1000);
+  assert.deepEqual(a.byProvider, [{ provider: 'lazypay', name: 'LazyPay', spent: 700, purchases: 2 }, { provider: 'slice', name: 'Slice', spent: 600, purchases: 1 }, { provider: 'snapmint', name: 'Snapmint', spent: 200, purchases: 1 }]);
+  assert.deepEqual(a.topMerchants[0], { merchant: 'Swiggy', spent: 900, purchases: 3 });
+  // A month with no credit use still counts towards the average once tracking has started.
+  assert.equal(creditInsights([ce('spend', 900, '2026-12-21')], '2027-02-05').averagePerMonth, 300);
+  assert.equal(creditInsights([], '2027-01-12').purchases, 0);
 });
 
 console.log(`\n${passed} checks passed`);

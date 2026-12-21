@@ -1,6 +1,6 @@
 // Convert between database rows (snake_case) and app objects (camelCase).
 // Keeping this in one place means a renamed column is a one-line fix.
-import type { Application, DsaProblem, Goal, Mode, ProgressPhoto, Project, Purchase, Reward, Budget, Checkin, DayPlan, FixedBlock, Habit, LogEntry, Profile, SavingsGoal, Sticker, SubCycle, Subscription, Transaction, TxnKind } from '../lib/types';
+import type { CreditEvent, CreditKind, CreditProvider, Application, DsaProblem, Goal, Mode, ProgressPhoto, Project, Purchase, Reward, Budget, Checkin, DayPlan, FixedBlock, Habit, LogEntry, Profile, SavingsGoal, Sticker, SubCycle, Subscription, Transaction, TxnKind } from '../lib/types';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Row = Record<string, any>;
@@ -102,3 +102,13 @@ export const toDsa = (r: Row): DsaProblem => ({ id: r.id, difficulty: r.difficul
 export const toProject = (r: Row): Project => ({ id: r.id, name: r.name, progress: r.progress });
 export const toApplication = (r: Row): Application => ({ id: r.id, company: r.company, role: r.role, stage: r.stage, stageDate: r.stage_date });
 export const fromApplication = (a: Application) => ({ id: a.id, company: a.company, role: a.role, stage: a.stage, stage_date: a.stageDate });
+
+export const toCredit = (r: Row): CreditEvent => ({
+  id: r.id as string, provider: r.provider as CreditProvider, kind: r.kind as CreditKind, amount: Number(r.amount),
+  day: r.event_day as string, dueDay: (r.due_day as string | null) ?? null, merchant: (r.merchant as string | null) ?? null,
+  extId: r.ext_id as string, source: (r.source as CreditEvent['source']) ?? 'sms',
+});
+export const fromCredit = (c: CreditEvent) => ({
+  id: c.id, provider: c.provider, kind: c.kind, amount: c.amount, event_day: c.day, due_day: c.dueDay,
+  merchant: c.merchant, ext_id: c.extId, source: c.source,
+});

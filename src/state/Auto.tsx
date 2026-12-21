@@ -5,6 +5,7 @@
 // (syncDue in src/logic/auto.ts). What's found is logged straight away:
 //   Health Connect → logs (Gym · 52 min, Steps · 8,420)
 //   bank SMS, Gmail → expenses (−₹420 · Zomato)
+//   LazyPay / Snapmint / Slice SMS → credit used, bills and repayments (Money tab)
 // Each item is "claimed" in the auto_seen table first, so it's added once, ever.
 // Undo deletes the entry and marks it undone, so it never comes back.
 import * as Crypto from 'expo-crypto';
@@ -41,7 +42,7 @@ const Ctx = createContext<AutoValue | null>(null);
 
 export function AutoProvider({ children }: { children: ReactNode }) {
   const { profile, setProfile, habits, habitsById, logs, logHabit, deleteLog, ready } = useApp();
-  const { txns, saveTxn, deleteTxn } = useMoney();
+  const { txns, saveTxn, deleteTxn, saveCredits } = useMoney();
   const { toast } = useFeedback();
   const [syncing, setSyncing] = useState(false);
   const [lastSync, setLastSync] = useState<number | null>(null);
@@ -96,11 +97,16 @@ export function AutoProvider({ children }: { children: ReactNode }) {
 
       // ---- bank SMS + Gmail → expenses
       const payments: auto.FoundPayment[] = [];
+      const credits: auto.FoundCreditMsg[] = [];
       if (doMoney && settings.sms?.on && available.sms) {
-        try { payments.push(...await auto.readSms(7)); } catch (e) { errors.push(`SMS: ${e instanceof Error ? e.message : e}`); }
+        try { const f = await auto.readSms(7); payments.push(...f.payments); credits.push(...f.credits); } catch (e) { errors.push(`SMS: ${e instanceof Error ? e.message : e}`); }
       }
       if (doMoney && settings.gmail?.on && available.gmail) {
-        try { payments.push(...await auto.readGmail(14)); } catch (e) { errors.push(`Gmail: ${e instanceof Error ? e.message : e}`); }
+        try { const f = await auto.readGmail(14); payments.push(...f.payments); credits.push(...f.credits); } catch (e) { errors.push(`Gmail: ${e instanceof Error ? e.message : e}`); }
+      }
+      // ---- pay later apps → credit used, bills, repayments (shown on the Money tab)
+      if (credits.length) {
+        await saveCredits(credits.map((c) => ({ ...c.found, day: c.day, extId: c.extId, source: c.source })));
       }
       if (payments.length) {
         // The same payment can come from your bank SMS, a receipt email and your own entry: keep one.
@@ -132,7 +138,7 @@ export function AutoProvider({ children }: { children: ReactNode }) {
       setSyncing(false);
     }
     return added;
-  }, [profile, settings, available.health, available.sms, available.gmail, habits, habitsById, logs, logHabit, txns, saveTxn]);
+  }, [profile, settings, available.health, available.sms, available.gmail, habits, habitsById, logs, logHabit, txns, saveTxn, saveCredits]);
 
   // Today's steps for Home. Health Connect only answers while the app is on screen.
   const healthOn = !!(settings.health?.on && available.health);

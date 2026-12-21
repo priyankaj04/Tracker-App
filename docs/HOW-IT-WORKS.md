@@ -283,9 +283,14 @@ The app on your phone has two layers:
 - **The JavaScript bundle:** every screen and rule you write in `app/` and `src/`. This can now be replaced over the internet.
 
 How it flows:
-1. You change JavaScript, then run `npx eas-cli update --channel preview --environment preview --platform android --message "what changed"`.
-   (`npm run update` does the same if eas-cli is installed globally. Don't edit that script line: `package.json` scripts are part of the fingerprint, so changing them makes updates stop reaching the installed build until the next build.)
-2. EAS bundles the code and stores it on Expo's servers under the **preview** channel. Builds from the `preview` profile in `eas.json` listen to that channel.
+1. You change JavaScript, then bundle it **on this Mac** (so `.env` is baked in) and publish that bundle:
+   ```
+   npx expo export --platform android --output-dir dist
+   npx eas-cli update --channel preview --environment preview --platform android --skip-bundler --input-dir dist --message "what changed"
+   ```
+   Don't let `eas update` bundle by itself: with `--environment preview` it takes settings from EAS's servers instead of `.env`, and there are none there, so the update had no Supabase address ("Supabase details not found"). That happened once on 19 Dec 2026. Check before publishing: `grep -a -o "[a-z0-9]*\.supabase\.co" dist/_expo/static/js/android/*.hbc` must show your project's address.
+   Don't edit the `update` script line in `package.json` either: scripts are part of the fingerprint, so changing them stops updates reaching the installed build until the next build.
+2. EAS stores the bundle on Expo's servers under the **preview** channel. Builds from the `preview` profile in `eas.json` listen to that channel.
 3. When the app opens (`checkAutomatically: ON_LOAD` in `app.json`), it asks for a newer bundle, downloads it, and uses it the **next** time it starts. Settings → App → tap the version row to fetch and restart right away.
 
 **Runtime version** (`runtimeVersion.policy: "fingerprint"`): a fingerprint of the native layer. An update only goes to builds with the same fingerprint, so an update that needs new native code can never land on an old APK and crash it. If you add a native package (`npx expo install` of something with Android code), make a new build instead.
@@ -308,3 +313,31 @@ Gmail now also reads bank transaction alert emails with the SMS rules (`parseEma
 - `dailySeries` (14 or 30 days) and `weeklySeries` (12 weeks, Monday to Sunday) feed the bar charts; tap a bar to see its value.
 - `weekdayCounts` and `timeOfDay` (morning, afternoon, evening, night) show when you usually do it.
 - `plannedDone`: on days it was on your saved plan, how often you did it.
+
+## 15. Pay later apps: LazyPay, Snapmint, Slice
+
+**What it does:** reads SMS from LazyPay, Snapmint and Slice (and bank SMS about paying them). On the Money tab, the **Pay later** card shows each app's status: *Using* (credit used, no bill yet), *Due*, *Overdue* or *Paid*. Tap the card for the **Pay later** page (`app/credit.tsx`): "Did I pay?", then the analysis (average a month, purchases, average purchase, paid back, each month, by app, where you use it).
+
+**The counting rule:** a purchase on credit counts as **spent on the day you buy**. It becomes an expense straight away (note "Swiggy · LazyPay"), so budgets show what you actually bought. The repayment next month only marks the bill as paid and is never counted as spending again. Without this rule the same ₹420 would count twice: once when you bought, once when you repaid.
+
+**Following one LazyPay purchase, start to finish:**
+1. The SMS "Rs.420 spent at SWIGGY using your LazyPay account" arrives.
+2. `readSms()` in `src/data/auto.ts` reads the inbox. For credit it reads from `CREDIT_START_DAY` (20 Dec 2026, the day you asked it to start from), at most 60 days back.
+3. `classifySms()` in `src/logic/credit.ts` decides what the message is:
+   - the sender id (`JM-LZYPAY`) says it's LazyPay (`creditProviderOf`)
+   - OTPs, offers and "limit increased" are skipped
+   - "received your payment / repayment": **repaid**
+   - "bill of / is due on / EMI of": **bill**, with the due date from `parseDueDate` ("5th Jan", "05-Jan-2027", "05/01/27")
+   - "spent / paid / order": **spend**, plus an expense
+   - a *bank* SMS that names the app ("debited … to LAZYPAY") is a **repaid**, not an expense
+   - Slice is also a bank: only its card / pay later messages count as credit. A Slice savings-account payment stays a normal expense.
+4. `AutoProvider` calls `saveCredits()` (in `src/state/Money.tsx`). That skips messages already saved (same `extId`, e.g. `sms:123`) and sends the rest through the outbox to the `credit_events` table. The table's `unique (user_id, ext_id)` means a message can never be saved twice.
+5. The expense part goes through the usual path (claimed in `auto_seen`, Undo in the Inbox).
+
+**Did I pay?** (`creditSummary`) For each app: take the latest bill. Repayments from that bill's first reminder onwards are added up. Paid in full means *Paid*; past the due day means *Overdue*; otherwise *Due*. The same bill reminder sent three times, or one repayment seen in both a bank SMS and the app's SMS (same amount within 2 days), counts once. If a repayment never sent an SMS, "I paid it" on the Pay later page adds one by hand.
+
+**Gmail:** a bank alert email about paying one of these apps is saved as a repayment, not an expense. Purchases come from SMS only, so an email copy never counts a purchase twice.
+
+**Not sure yet:** the patterns were written from the usual shapes of these messages, not from your real ones. If one is missed or misread, copy the SMS (amounts can be changed) into a new test in `scripts/test-logic.ts`, then widen the pattern in `src/logic/credit.ts`.
+
+Migration: run `supabase/migrations/3_credit.sql` once. Until then Money still loads; the card just stays empty, and credit writes wait in the outbox.

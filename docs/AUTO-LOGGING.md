@@ -17,6 +17,8 @@ In the Supabase dashboard, open SQL Editor and run `supabase/migrations/3_auto.s
 
 Turn it on and allow "Read SMS". Only messages from bank-like senders (for example `AX-HDFCBK`, `VM-SBIUPI`) are read, and only the payment ones become expenses.
 
+**Pay later apps (LazyPay, Snapmint, Slice):** with Bank SMS on, their messages are read too: purchases (also saved as expenses), bills with due dates, and repayments (never counted as spending). They show on Money → Pay later. Run `supabase/migrations/3_credit.sql` first. Credit is read from 20 Dec 2026 on.
+
 > Google Play restricts the SMS permission for apps it publishes. That's fine here: the APK is installed directly, not through the Play Store.
 
 ## 4. Gmail receipts and bank alerts (needs a one-time Google Cloud setup)

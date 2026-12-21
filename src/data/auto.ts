@@ -3,6 +3,7 @@
 //
 //   Health Connect  workouts, steps, sleep, weight      (react-native-health-connect)
 //   Bank SMS        payment messages                    (our own small module: modules/sms-inbox)
+//                   + pay later apps (LazyPay, Snapmint, Slice): credit used, bills, repayments
 //   Gmail           receipt emails (subject + preview)  (Google sign-in, read-only Gmail scope)
 //
 // All three need the installed app (EAS build); in Expo Go they report "needs the installed app".
@@ -13,7 +14,8 @@ import { PermissionsAndroid, Platform } from 'react-native';
 import { SmsInbox } from '../../modules/sms-inbox';
 import { supabase } from '../lib/supabase';
 import { addDays, dayKey } from '../lib/time';
-import { type AutoSource, type FoundMoney, type HealthItem, looksLikeBankSender, parseBankSms, parseEmail } from '../logic/auto';
+import { type AutoSource, type FoundMoney, type HealthItem, parseEmail } from '../logic/auto';
+import { CREDIT_START_DAY, type FoundCredit, classifySms, creditProviderOf } from '../logic/credit';
 
 export class NeedsInstalledApp extends Error {
   constructor() { super('This needs the installed app (the APK), not Expo Go.'); }
@@ -145,18 +147,31 @@ export async function connectSms(): Promise<boolean> {
 }
 
 export interface FoundPayment { source: 'sms' | 'gmail'; extId: string; day: string; found: FoundMoney }
+/** A credit (pay later) message: credit used, a bill, or a repayment. */
+export interface FoundCreditMsg { source: 'sms' | 'gmail'; extId: string; day: string; found: FoundCredit }
+export interface Found { payments: FoundPayment[]; credits: FoundCreditMsg[] }
 
-/** Payments from bank SMS in the last `days` days. */
-export async function readSms(days = 7): Promise<FoundPayment[]> {
-  if (!SmsInbox) return [];
+/**
+ * Bank SMS from the last `days` days become payments. Credit app SMS (LazyPay, Snapmint,
+ * Slice) are read further back, from CREDIT_START_DAY (at most 60 days), so a bill and its
+ * repayment next month are both seen. Rules: classifySms in src/logic/credit.ts.
+ */
+export async function readSms(days = 7): Promise<Found> {
+  const none: Found = { payments: [], credits: [] };
+  if (!SmsInbox) return none;
   const granted = await PermissionsAndroid.check(PermissionsAndroid.PERMISSIONS.READ_SMS);
-  if (!granted) return [];
-  const list = await SmsInbox.read(Date.now() - days * 86400000, 400);
-  const out: FoundPayment[] = [];
+  if (!granted) return none;
+  const paymentsFrom = addDays(dayKey(), -days);
+  const creditFrom = [CREDIT_START_DAY, addDays(dayKey(), -60)].sort().reverse()[0]; // the later of the two
+  const from = [paymentsFrom, creditFrom].sort()[0];
+  const list = await SmsInbox.read(new Date(`${from}T00:00:00`).getTime(), 1500);
+  const out: Found = { payments: [], credits: [] };
   for (const m of list) {
-    if (!looksLikeBankSender(m.address)) continue; // only messages from banks and payment apps
-    const found = parseBankSms(m.body);
-    if (found) out.push({ source: 'sms', extId: `sms:${m.id}`, day: localDay(m.date), found });
+    const day = localDay(m.date);
+    const extId = `sms:${m.id}`;
+    const { credit, money } = classifySms(m.address, m.body, day);
+    if (credit && day >= CREDIT_START_DAY) out.credits.push({ source: 'sms', extId, day, found: credit });
+    if (money && day > paymentsFrom) out.payments.push({ source: 'sms', extId, day, found: money });
   }
   return out;
 }
@@ -214,11 +229,12 @@ const RECEIPT_QUERY = '(receipt OR invoice OR "order confirmation" OR "payment s
  * Receipts and bank alerts from the last `days` days. Only each email's sender, subject and Gmail's
  * short preview are read (format=metadata): never the full email.
  */
-export async function readGmail(days = 14): Promise<FoundPayment[]> {
+export async function readGmail(days = 14): Promise<Found> {
   const G = googleLib();
-  if (!G) return [];
+  const out: Found = { payments: [], credits: [] };
+  if (!G) return out;
   const silent = await G.GoogleSignin.signInSilently();
-  if (silent.type !== 'success') return [];
+  if (silent.type !== 'success') return out;
   const { accessToken } = await G.GoogleSignin.getTokens();
   const auth = { Authorization: `Bearer ${accessToken}` };
   const after = addDays(dayKey(), -days).replace(/-/g, '/');
@@ -228,15 +244,24 @@ export async function readGmail(days = 14): Promise<FoundPayment[]> {
   const ids = ((await list.json()).messages ?? []) as { id: string }[];
   // Skip emails already added (or undone) before, so each sync only opens new ones.
   const seen = await seenIds('gmail', ids.map(({ id }) => `gm:${id}`));
-  const out: FoundPayment[] = [];
   for (const { id } of ids) {
     if (seen.has(`gm:${id}`)) continue;
     const r = await fetch(`https://gmail.googleapis.com/gmail/v1/users/me/messages/${id}?format=metadata&metadataHeaders=From&metadataHeaders=Subject`, { headers: auth });
     if (!r.ok) continue;
     const m = await r.json() as { snippet?: string; internalDate?: string; payload?: { headers?: { name: string; value: string }[] } };
     const h = (name: string) => m.payload?.headers?.find((x) => x.name.toLowerCase() === name)?.value ?? '';
+    const day = localDay(Number(m.internalDate ?? Date.now()));
+    const text = `${h('subject')} ${m.snippet ?? ''}`;
+    // A bank alert for paying LazyPay/Snapmint/Slice is a repayment, not an expense.
+    // Purchases are taken from SMS only, so an email copy never counts a purchase twice.
+    const c = creditProviderOf(h('from'), text);
+    if (c) {
+      const { credit } = classifySms(h('from'), text, day);
+      if (credit && credit.kind !== 'spend' && day >= CREDIT_START_DAY) out.credits.push({ source: 'gmail', extId: `gm:${id}`, day, found: credit });
+      if (credit || c.fromProvider) continue;
+    }
     const found = parseEmail(h('from'), h('subject'), m.snippet ?? '');
-    if (found) out.push({ source: 'gmail', extId: `gm:${id}`, day: localDay(Number(m.internalDate ?? Date.now())), found });
+    if (found) out.payments.push({ source: 'gmail', extId: `gm:${id}`, day, found });
   }
   return out;
 }

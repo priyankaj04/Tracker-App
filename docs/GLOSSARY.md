@@ -163,3 +163,13 @@
 **Runtime version / fingerprint**: a label for the native layer of a build. Updates only reach builds whose label matches, so they can't break an older APK.
 
 **Aggregate (Health Connect)**: asking Health Connect for a total over a time range (e.g. steps from midnight to now) instead of reading every record. It adds up all apps and watches without counting the same step twice.
+
+**Pay later / BNPL**: "buy now, pay later". Apps like LazyPay, Snapmint and Slice pay the shop for you; you pay them back later (a bill each month, or EMIs).
+
+**EMI**: "equated monthly instalment". The same amount paid every month until a purchase is paid off.
+
+**Credit event**: one row in `credit_events`: a *spend* (bought on credit), a *bill* (how much is due and by when) or a *repaid* (paid it back).
+
+**Sender id**: the short name an SMS comes from instead of a phone number, e.g. `JM-LZYPAY`. The first two letters are the network and region; the part after the dash names the company.
+
+**Dedupe**: removing duplicates, e.g. the same repayment reported by both your bank and LazyPay.

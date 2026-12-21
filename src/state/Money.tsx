@@ -4,13 +4,14 @@
 // write in the outbox so it reaches Supabase even after being offline.
 // Kept separate from AppData so the habit code doesn't grow every time money does.
 import * as Crypto from 'expo-crypto';
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { AppState } from 'react-native';
 import * as api from '../data/api';
-import { fromGoal, fromSub, fromTxn } from '../data/mappers';
+import { fromCredit, fromGoal, fromSub, fromTxn } from '../data/mappers';
 import { enqueue } from '../data/queue';
 import { dayKey } from '../lib/time';
-import type { Budget, SavingsGoal, Subscription, Transaction } from '../lib/types';
+import type { Budget, CreditEvent, CreditProvider, SavingsGoal, Subscription, Transaction } from '../lib/types';
+import { CREDIT_START_DAY } from '../logic/credit';
 import { scheduleRenewalReminders } from '../notifications';
 import { friendlyError } from '../lib/net';
 
@@ -21,6 +22,7 @@ interface MoneyValue {
   budgets: Budget[];
   goals: SavingsGoal[];
   subs: Subscription[];
+  credits: CreditEvent[];   // pay later apps (LazyPay, Snapmint, Slice), oldest first
   refresh: () => Promise<void>;
   saveTxn: (t: Omit<Transaction, 'id' | 'source'> & { id?: string; source?: string }) => Promise<void>;
   deleteTxn: (id: string) => Promise<void>;
@@ -28,6 +30,10 @@ interface MoneyValue {
   saveGoal: (g: Omit<SavingsGoal, 'id'> & { id?: string }) => Promise<void>;
   saveSub: (s: Omit<Subscription, 'id'> & { id?: string }) => Promise<void>;
   deleteSub: (id: string) => Promise<void>;
+  /** Save credit events found in SMS. Ones already saved (same message id) are skipped. Returns how many were new. */
+  saveCredits: (events: Omit<CreditEvent, 'id'>[]) => Promise<number>;
+  /** "I paid it": for a repayment the SMS didn't show (e.g. paid in cash or from another number). */
+  markCreditPaid: (provider: CreditProvider, amount: number) => Promise<void>;
 }
 
 const MoneyContext = createContext<MoneyValue | null>(null);
@@ -48,13 +54,17 @@ export function MoneyProvider({ children }: { children: ReactNode }) {
   const [budgets, setBudgets] = useState<Budget[]>([]);
   const [goals, setGoals] = useState<SavingsGoal[]>([]);
   const [subs, setSubs] = useState<Subscription[]>([]);
+  const [credits, setCredits] = useState<CreditEvent[]>([]);
 
   const refresh = useCallback(async () => {
     try {
-      const [t, b, g, s] = await Promise.all([
+      const [t, b, g, s, c] = await Promise.all([
         api.fetchTransactions(loadFrom(dayKey())), api.fetchBudgets(), api.fetchGoals(), api.fetchSubscriptions(),
+        api.fetchCreditEvents(CREDIT_START_DAY),
       ]);
       setTxns(t); setBudgets(b); setGoals(g); setSubs(s); setError(null);
+      // Keep anything still waiting in the outbox (not on the server yet).
+      setCredits((prev) => [...c, ...prev.filter((p) => !c.some((x) => x.extId === p.extId))].sort((x, y) => x.day.localeCompare(y.day)));
     } catch (e) {
       setError(friendlyError(e, 'Could not load money'));
     } finally {
@@ -106,7 +116,26 @@ export function MoneyProvider({ children }: { children: ReactNode }) {
     await enqueue({ kind: 'delete', table: 'subscriptions', id });
   }, []);
 
-  const value: MoneyValue = { ready, error, txns, budgets, goals, subs, refresh, saveTxn, deleteTxn, setBudget, saveGoal, saveSub, deleteSub };
+  // Credit rows are keyed by the message id (user_id, ext_id), so a retry or a second read
+  // of the same SMS rewrites the same row instead of adding another.
+  const creditsRef = useRef<CreditEvent[]>([]);
+  useEffect(() => { creditsRef.current = credits; }, [credits]);
+  const saveCredits = useCallback(async (events: Omit<CreditEvent, 'id'>[]) => {
+    const known = new Set(creditsRef.current.map((c) => c.extId));
+    const fresh = events.filter((e) => !known.has(e.extId)).map((e) => ({ ...e, id: Crypto.randomUUID() }));
+    if (!fresh.length) return 0;
+    creditsRef.current = [...creditsRef.current, ...fresh];
+    setCredits((prev) => [...prev, ...fresh].sort((x, y) => x.day.localeCompare(y.day)));
+    for (const c of fresh) await enqueue({ kind: 'upsert', table: 'credit_events', row: fromCredit(c), onConflict: 'user_id,ext_id' });
+    return fresh.length;
+  }, []);
+
+  const markCreditPaid = useCallback(async (provider: CreditProvider, amount: number) => {
+    const id = Crypto.randomUUID();
+    await saveCredits([{ provider, kind: 'repaid', amount, day: dayKey(), dueDay: null, merchant: null, extId: `manual:${id}`, source: 'manual' }]);
+  }, [saveCredits]);
+
+  const value: MoneyValue = { ready, error, txns, budgets, goals, subs, credits, refresh, saveTxn, deleteTxn, setBudget, saveGoal, saveSub, deleteSub, saveCredits, markCreditPaid };
   return <MoneyContext.Provider value={value}>{children}</MoneyContext.Provider>;
 }
 
